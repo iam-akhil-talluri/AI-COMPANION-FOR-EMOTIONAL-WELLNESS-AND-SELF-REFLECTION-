@@ -1,48 +1,52 @@
-"""Settings, read from the project's .env file (never sent to the browser)."""
+"""Central configuration. Values can be overridden with environment variables or a .env file."""
+from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
-from dotenv import load_dotenv
-
-PROJECT_DIR = Path(__file__).resolve().parent.parent
-load_dotenv(PROJECT_DIR / ".env")
+ROOT_DIR = Path(__file__).resolve().parent.parent
 
 
-@dataclass
+def _load_dotenv(path: Path) -> None:
+    """Minimal .env loader (avoids an extra dependency). Existing env vars win."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+_load_dotenv(ROOT_DIR / ".env")
+
+
+@dataclass(frozen=True)
 class Settings:
-    openai_api_key: str = field(default_factory=lambda: os.getenv("OPENAI_API_KEY", ""))
-    chat_model: str = field(default_factory=lambda: os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini"))
-    embedding_model: str = field(default_factory=lambda: os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small"))
+    # Paths
+    documents_dir: Path = ROOT_DIR / "data" / "wellness_documents"
+    embeddings_dir: Path = ROOT_DIR / "embeddings"
+    vector_db_dir: Path = ROOT_DIR / "vector_db"
+    user_data_dir: Path = ROOT_DIR / "data" / "user_data"
 
-    # "local": OpenAI embeddings stored in embeddings/ + vector_db/
-    # "openai_file_search": a hosted OpenAI vector store (File Search)
-    vector_backend: str = field(default_factory=lambda: os.getenv("VECTOR_BACKEND", "local"))
-    vector_store_id: str = field(default_factory=lambda: os.getenv("OPENAI_VECTOR_STORE_ID", ""))
+    # Chunking
+    chunk_size: int = int(os.getenv("CHUNK_SIZE", "600"))          # characters
+    chunk_overlap: int = int(os.getenv("CHUNK_OVERLAP", "100"))    # characters
 
-    top_k: int = field(default_factory=lambda: int(os.getenv("TOP_K", "3")))
-    # The two backends score on different scales (see README: Evaluation).
-    local_min_score: float = field(default_factory=lambda: float(os.getenv("LOCAL_MIN_SCORE", "0.22")))
-    file_search_min_score: float = field(default_factory=lambda: float(os.getenv("FILE_SEARCH_MIN_SCORE", "0.40")))
+    # Embeddings: "tfidf" (offline, default) or "sentence-transformers"
+    embedding_backend: str = os.getenv("EMBEDDING_BACKEND", "tfidf")
+    st_model_name: str = os.getenv("ST_MODEL_NAME", "all-MiniLM-L6-v2")
 
-    max_chunk_chars: int = 800
+    # Retrieval
+    top_k: int = int(os.getenv("TOP_K", "4"))
+    min_similarity: float = float(os.getenv("MIN_SIMILARITY", "0.05"))
 
-    documents_dir: Path = PROJECT_DIR / "data" / "wellness_documents"
-    embeddings_path: Path = PROJECT_DIR / "embeddings" / "embeddings.npy"
-    index_path: Path = PROJECT_DIR / "vector_db" / "index.json"
-    file_search_state_path: Path = PROJECT_DIR / "vector_db" / "file_search_store.json"
-
-    def require_key(self) -> None:
-        if not self.openai_api_key or self.openai_api_key.startswith("sk-your"):
-            raise RuntimeError("OPENAI_API_KEY is missing: add it to the .env file in the project folder")
+    # LLM (OpenAI)
+    llm_model: str = os.getenv("OPENAI_MODEL", "gpt-5.4-mini")
+    llm_max_tokens: int = int(os.getenv("OPENAI_MAX_TOKENS", "4000"))
+    offline_mode: bool = os.getenv("OFFLINE_MODE", "false").lower() == "true"
 
 
-_settings: Settings | None = None
-
-
-def get_settings() -> Settings:
-    global _settings
-    if _settings is None:
-        _settings = Settings()
-    return _settings
+settings = Settings()

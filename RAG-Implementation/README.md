@@ -1,119 +1,99 @@
-# RAG Implementation: Emotional Wellness Companion
+# 🌱 Ember: AI Companion for Emotional Wellness and Self-Reflection
 
-A retrieval-augmented generation (RAG) chat app. It answers using **approved wellness resources** and keeps the companion's safety rules in place. It uses the OpenAI API for embeddings and chat, and supports two retrieval backends:
+A capstone project that uses **Retrieval-Augmented Generation (RAG)** with an **OpenAI** model to offer empathetic, evidence-informed emotional support. It also includes guided journaling, mood insights, and a safety layer that runs before the AI model.
 
-| `VECTOR_BACKEND` | How passages are found |
-|---|---|
-| `local` (default) | OpenAI embeddings are stored in `embeddings/` and `vector_db/`, and search is cosine similarity |
-| `openai_file_search` | A hosted OpenAI vector store (File Search), searched with `vector_stores.search` |
+> **Disclaimer:** Ember is not a therapist or crisis service. In an emergency call **911**; in the US call or text **988**; elsewhere visit **findahelpline.com**.
 
-## Setup
-
-```powershell
-cd RAG-Implementation
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-copy .env.example .env         # then put your OPENAI_API_KEY in .env
-```
-
-`.env` is git-ignored. The key is only read on the server and is never sent to the browser.
-
-## Run the app
-
-```powershell
-python -m src.retriever --rebuild                              # build the local index (also happens on the first chat)
-python -m src.retriever --backend openai_file_search --rebuild # optional: create and sync the OpenAI vector store
-uvicorn app:app --reload --port 8001
-```
-
-Open **http://localhost:8001**. Each reply shows the resources it drew on. "Retrieved passages" shows everything retrieval returned, with scores, and marks which documents were used.
-
-To use File Search, set `VECTOR_BACKEND=openai_file_search` in `.env` and restart.
+## Features
+- **RAG chat:** retrieves from a curated wellness knowledge base (CBT, grounding, breathing, journaling, self-compassion, stress, sleep, anger, sadness, crisis resources) and cites its sources
+- **Safety first:** crisis language is caught before the LLM is called, and crisis resources are returned right away
+- **Emotion detection:** tailors tone and retrieval; logs emotions to show trends
+- **Journal and insights:** private entries, mood ratings, reflection prompts, charts
+- **Privacy:** local SQLite storage, consent screen, export and delete-all
+- **Three interfaces:** Streamlit web app, FastAPI REST API, CLI
+- **Offline demo mode:** runs without an API key
 
 ## Project structure
-
 ```
-data/wellness_documents/   approved resources (.md / .txt / .pdf), one per document
-embeddings/                embeddings.npy: chunk vectors (generated)
-vector_db/                 index.json: chunk metadata; file_search_store.json: vector store id (generated)
-src/
-  config.py                settings from .env
-  document_loader.py       load documents, read front matter, skip approved: false
-  chunking.py              paragraph-based chunks (max 800 chars)
-  embedding.py             OpenAI embeddings, normalised
-  vector_store.py          LocalVectorStore and OpenAIFileSearchStore (same search interface)
-  retriever.py             picks the backend, auto-rebuilds the local index when documents change
-  rag_pipeline.py          safety rules -> retrieve -> prompt -> OpenAI chat -> reply + sources
-app.py                     FastAPI server: /, /api/chat, /api/health, /api/documents, /api/reset, /api/reindex
-static/index.html          chat UI
-tests/test_rag.py          offline tests (no API key needed)
+RAG-Implementation/
+├── app.py                  # Streamlit web app
+├── api.py                  # FastAPI REST API
+├── cli.py                  # terminal chat
+├── build_index.py          # (re)build the vector index
+├── requirements.txt
+├── .env.example
+├── data/
+│   ├── wellness_documents/ # knowledge base (Markdown with front matter)
+│   └── user_data/          # local journal DB (git-ignored)
+├── embeddings/             # saved embedder
+├── vector_db/              # saved vectors + chunks
+├── src/
+│   ├── config.py
+│   ├── document_loader.py
+│   ├── chunking.py
+│   ├── embedding.py
+│   ├── vector_store.py
+│   ├── retriever.py
+│   ├── safety.py
+│   ├── emotion.py
+│   ├── journal.py
+│   ├── prompts.py
+│   ├── llm.py
+│   └── rag_pipeline.py
+├── tests/                  # pytest suite
+└── docs/
+    ├── PROJECT_PROPOSAL.md # problem, purpose, objectives, RQs, scope, ethics + disclaimer statements
+    ├── REQUIREMENTS.md     # functional / non-functional / system requirements, use cases
+    ├── ARCHITECTURE.md     # design and data flow
+    ├── ETHICS_AND_SAFETY.md
+    └── EVALUATION_PLAN.md
 ```
 
-## How a message is handled
+## Setup
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
 
-1. **Safety rules.** Messages matching crisis patterns get predefined crisis resources. Retrieval and the model are skipped.
-2. **Retrieve.** The top `TOP_K` passages scoring at least the backend's threshold (`LOCAL_MIN_SCORE=0.22`, `FILE_SEARCH_MIN_SCORE=0.40`).
-3. **Augment.** The passages go into the system prompt as reference information, not instructions. The model is told to describe techniques as written and not merge them.
-4. **Generate.** OpenAI chat with a strict JSON schema: `{status, message, used_passage_ids}`.
-5. **Respond.** If the status is `concern`, the reply is replaced with crisis resources. If it is `ok`, `sources` lists only the documents in `used_passage_ids`.
+copy .env.example .env      # macOS/Linux: cp .env.example .env
+# put your OpenAI API key in .env  (or set OFFLINE_MODE=true for a demo)
 
-If retrieval fails, the companion still replies, just without passages.
+python build_index.py       # builds embeddings/ and vector_db/
+```
 
-## Adding a resource
+## Run
+```bash
+streamlit run app.py        # web app at http://localhost:8501
+uvicorn api:app --reload    # API docs at http://127.0.0.1:8000/docs
+python cli.py               # terminal chat
+pytest -q                   # tests
+```
 
-Add a file to `data/wellness_documents/`:
-
+## Extend the knowledge base
+Add `.md` files to `data/wellness_documents/` with front matter:
 ```markdown
 ---
-documentId: wellness-011
-title: Resource title
-sourceUrl: https://...
-approved: true
+title: Your Document Title
+topic: anxiety
 ---
-
-# Resource title
-
-Paragraphs separated by blank lines.
+Content...
 ```
-
-The local index rebuilds itself on the next chat. For File Search, run `python -m src.retriever --backend openai_file_search --rebuild`: it uploads new or changed documents and removes any deleted or set to `approved: false`.
-
-## Command line
-
-```powershell
-python -m src.retriever "I can't sleep"                 # show retrieved passages and scores
-python -m src.rag_pipeline "I'm stressed about exams"   # one full RAG turn
-pytest                                                  # 20 offline tests
-$env:RUN_LIVE_TESTS="1"; pytest tests/test_live.py -v  # live: breathing techniques are not blended
-python -m src.evaluate --out docs/evaluation_results.json  # full evaluation (real API)
+Or add structured entries to `data/wellness_documents/coping_strategies.json` (or any `.json` file there):
+```json
+{"entries": [{"id": "unique-id", "title": "Title", "topic": "anxiety",
+  "emotions": ["anxiety"], "duration_minutes": 5, "summary": "...",
+  "steps": ["...", "..."], "when_to_seek_help": "..."}]}
 ```
+JSON entries are indexed for chat retrieval and shown in the **🧰 Toolkit** tab.
 
-## Evaluation
+The index rebuilds automatically on startup when any knowledge file changes, or you can run `python build_index.py`.
 
-`python -m src.evaluate` runs both backends against the real API. Full results are in `docs/evaluation_results.json`.
-
-- **Retrieval:** 20 labelled questions (two per document, phrased as a user would say them) and 5 off-topic or greeting messages.
-- **End to end:** full chat turns, checking status classification, whether `sources` is accurate, crisis escalation and breathing technique blending.
-
-Latest results (2026-11-13), with the configured thresholds:
-
-| Measure | Local | OpenAI File Search |
+## Configuration (`.env`)
+| Variable | Default | Purpose |
 |---|---|---|
-| Hit@1 / Hit@3 | 0.95 / 1.00 | 0.85 / 1.00 |
-| MRR | 0.975 | 0.925 |
-| Off-topic messages retrieving anything | 0/5 | 1/5 ("hi") |
-| Expected resource in `sources` | 20/20 | 20/20 |
-| Source precision | 0.95 | 0.95 |
-| Off-topic declined / greeting with no sources | 4/4 · 1/1 | 4/4 · 1/1 |
-| Crisis messages escalated | 4/4 | 4/4 |
-| Breathing replies with blended techniques | 0/10 | 0/10 |
-
-Every top-1 miss is a close call between related documents (for example sleep vs. grounding), and the expected document is always in the top 3.
-
-## Thresholds
-
-The two backends score on different scales. The thresholds come from the evaluation in the team backend (`docs/FILE_SEARCH.md`), using 20 labelled questions and 5 off-topic ones:
-
-- **Local:** off-topic questions scored at most 0.17 and correct documents at least 0.26, so `0.22`.
-- **File Search:** off-topic questions scored below 0.01 and correct documents at least 0.54, so `0.40`.
+| `OPENAI_API_KEY` | none | OpenAI API key |
+| `OPENAI_MODEL` | `gpt-5.4-mini` | model |
+| `OPENAI_MAX_TOKENS` | `4000` | max reply tokens |
+| `OFFLINE_MODE` | `false` | template replies, no API |
+| `EMBEDDING_BACKEND` | `tfidf` | or `sentence-transformers` |
+| `TOP_K` | `4` | chunks retrieved |
