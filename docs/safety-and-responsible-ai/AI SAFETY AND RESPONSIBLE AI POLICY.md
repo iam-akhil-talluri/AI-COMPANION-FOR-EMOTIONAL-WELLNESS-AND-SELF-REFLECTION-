@@ -86,7 +86,6 @@ The team should retain evidence for each safety claim, such as:
 
 Based on the implementation context shared during project development:
 - The frontend includes a safety-check-unavailable state and a safety error handling path; verify the final integrated behavior.
-- A development log recorded an HTTP 401 Unauthorized response from the OpenAI Moderation API. Verify credentials and a successful live moderation request before claiming that live moderation is operational.
 - Confirm that input safety checks run before every AI request and that the system fails closed when required checks fail.
 - Confirm that output safety validation is active for every generated response.
 - Confirm crisis/high-risk routing and the support resources shown by the current application.
