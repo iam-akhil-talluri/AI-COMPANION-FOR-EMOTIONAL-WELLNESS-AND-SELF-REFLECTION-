@@ -68,7 +68,7 @@ flowchart TD
 4. If authentication succeeds, the user is directed to the user-facing home screen.
 5. If authentication fails, the application displays an appropriate login error and allows another attempt.
 
-Administrator access follows a separate admin login path. Administrative authorization must be enforced by the backend, not only by hiding frontend navigation. Verify the final admin account provisioning and authorization behavior before release.
+Administrator access follows a separate admin login path. Administrative authorization must be enforced by the backend, not only by hiding frontend navigation. 
 
 ### 3.2 Home and navigation
 
@@ -93,7 +93,7 @@ See [AI Safety Workflow](AI-SAFETY-WORKFLOW.md) for the detailed message-control
 4. The application opens the reflection interaction screen.
 5. The user completes the reflection activity and can return to the home screen.
 
-The project implementation context describes a small predefined prompt library. Do not describe this feature as AI-powered unless the current implementation confirms that behavior.
+The project implementation context describes a small predefined prompt library.
 
 ### 3.5 Coping tools
 
@@ -111,7 +111,6 @@ The coping tools described in the implementation context are static and are not 
 3. The user selects a session.
 4. The application opens the selected session for review or continuation, according to the implemented feature.
 
-Automatic restoration of the latest conversation after a browser refresh is not part of the currently agreed implementation scope.
 
 ### 3.7 Personal analytics
 
@@ -124,7 +123,7 @@ Confirm that the frontend is connected to the live personal analytics endpoint a
 
 ### 3.8 Support and crisis resources
 
-The user can access the support area to view relevant support information. The crisis/support option should remain easy to reach from the application interface. Confirm the exact placement and resource wording in the final build.
+The user can access the support area to view relevant support information. The crisis/support option should remain easy to reach from the application interface. 
 
 ### 3.9 Administrative workflow
 
