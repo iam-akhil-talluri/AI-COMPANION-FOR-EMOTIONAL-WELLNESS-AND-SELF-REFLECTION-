@@ -6,11 +6,7 @@ The documentation describes the application's safety requirements, moderation wo
 
 Documents
 
-P05-01_AI-Safety-and-Responsible-AI-Documentation.xlsx – Excel-based safety and responsible AI documentation, including safety requirements, validation test cases, prompt review checklist, and safety workflow.
-
 AI-SAFETY-AND-RESPONSIBLE-AI-POLICY.md – Defines the application's non-clinical scope, safety principles, and responsible AI expectations.
-
-SAFETY-VALIDATION-MATRIX.md – Documents safety validation scenarios, expected outcomes, and evidence requirements.
 
 SAFETY-FLOW-AND-FAILURE-HANDLING.md – Describes input safety checks, risk handling, escalation, output validation, and failure-handling behavior.
 
@@ -32,6 +28,4 @@ Validate AI-generated responses before presenting them to users.
 
 Communicate AI capabilities, limitations, and safety boundaries transparently.
 
-Validation Note
 
-Implementation and testing status must be supported by actual test results and evidence. Documented requirements or expected behaviors should not be interpreted as confirmed implementation or successful validation.
