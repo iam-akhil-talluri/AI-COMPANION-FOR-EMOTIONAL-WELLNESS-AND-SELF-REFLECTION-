@@ -29,6 +29,20 @@ class JournalSaved(BaseModel):
     resources: list[SupportResource] = Field(default_factory=list)
 
 
+class JournalDraftIn(BaseModel):
+    # Blank content removes the draft. MAX_JOURNAL_CHARS is enforced in the journal service.
+    content: str = Field(max_length=20000)
+    prompt: str | None = Field(default=None, max_length=300)
+
+
+class JournalDraftOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    content: str
+    prompt: str | None
+    updated_at: datetime
+
+
 class JournalList(BaseModel):
     entries: list[JournalEntryOut]
     # All of the user's entries (the list may be one page).

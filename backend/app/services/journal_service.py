@@ -10,17 +10,22 @@ The entry is always saved: it is the user's own writing and nothing is generated
 If Moderation is unavailable the rules still screen it (there is no AI call to protect).
 Escalations are recorded as anonymized safety events (no text, no user ID); logs never
 contain the text. Entries are deleted with the account, by the user, or by the retention job.
+
+Draft: one unsaved draft per user, saved as they type so it survives sign-out and restarts.
+It is not screened (nothing is done with it until it is saved as an entry, which removes it)
+and follows the same privacy rules as entries.
 """
 
 import logging
 from dataclasses import dataclass, field
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.content import resources_for
-from app.db.models import JournalEntry, SafetyEvent, User
+from app.db.models import JournalDraft, JournalEntry, SafetyEvent, User
+from app.db.types import utc_now
 from app.errors import AppError
 from app.services import ai_service
 from app.services.ai_service import AIServiceError
@@ -35,6 +40,8 @@ logger = logging.getLogger(__name__)
 JOURNAL_ACTIONS = {"crisis": "journal_crisis_resources", "support": "journal_support_resources"}
 _RATE_LIMITED = "You've saved a lot of journal entries recently. Please try again a little later."
 _DISABLED = "Journal entries can't be saved on this server."
+# Draft saves per user per hour (the frontend saves once typing pauses).
+DRAFT_SAVES_PER_HOUR = 600
 
 
 @dataclass
@@ -79,6 +86,8 @@ def create_entry(db: Session, user: User, content: str, prompt: str | None = Non
         log_event(db, "escalation_triggered", level="warning",
                   detail=f"risk={safety.risk_level} category={category} action={JOURNAL_ACTIONS[status]}")
     log_event(db, "journal_saved", detail=f"risk={safety.risk_level}")
+    # The draft became this entry.
+    db.execute(delete(JournalDraft).where(JournalDraft.user_id == user.id))
     db.commit()
     db.refresh(entry)
     return JournalOutcome(entry=entry, status=status, risk_level=safety.risk_level, resources=resources)
@@ -101,4 +110,39 @@ def delete_entry(db: Session, user_id: int, entry_id: int) -> None:
         raise AppError("not_found", 404, "Journal entry not found.")
     db.delete(entry)
     log_event(db, "journal_deleted")
+    db.commit()
+
+
+def get_draft(db: Session, user_id: int) -> JournalDraft | None:
+    return db.scalar(select(JournalDraft).where(JournalDraft.user_id == user_id))
+
+
+def save_draft(db: Session, user: User, content: str, prompt: str | None = None,
+               settings: Settings | None = None) -> JournalDraft | None:
+    """Replace the user's draft. Blank text removes it (returns None)."""
+    settings = settings or get_settings()
+    if not settings.store_transcripts:
+        raise AppError("journal_disabled", 403, _DISABLED)
+    if not content.strip():
+        discard_draft(db, user.id)
+        return None
+    if len(content) > settings.max_journal_chars:
+        raise AppError("message_too_long", 422,
+                       f"Journal entries can be up to {settings.max_journal_chars} characters.")
+    if not limiter.allow(f"journal-draft:user:{user.id}", DRAFT_SAVES_PER_HOUR, 3600):
+        raise AppError("rate_limited", 429, _RATE_LIMITED, headers={"Retry-After": "3600"})
+    draft = get_draft(db, user.id) or JournalDraft(user_id=user.id)
+    # Kept as typed (not stripped), so the box looks the same when it is restored.
+    draft.content = content
+    draft.prompt = (prompt or "").strip()[:300] or None
+    draft.updated_at = utc_now()
+    db.add(draft)
+    db.commit()
+    db.refresh(draft)
+    return draft
+
+
+def discard_draft(db: Session, user_id: int) -> None:
+    """Remove the user's draft, if any."""
+    db.execute(delete(JournalDraft).where(JournalDraft.user_id == user_id))
     db.commit()

@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, health, journal, logs, memory, sessions
+from app.api import auth, coping, health, journal, logs, memory, sessions
 from app.config import Settings, get_settings
 from app.db.session import get_sessionmaker
 from app.errors import register_error_handlers
@@ -52,7 +52,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="AI Companion for Emotional Wellness & Self-Reflection",
         description="Backend API: accounts, conversation sessions and history, cross-session memory, "
-        "safety-checked AI replies, "
+        "safety-checked AI replies, journal and coping-tool progress, "
         "logging, analytics and health checks. "
         "This system is not therapy, medical care, diagnosis, or crisis intervention.",
         version="1.0.0",
@@ -69,7 +69,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
         allow_credentials=False,  # Bearer tokens only; no cookies.
-        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        # PATCH (coping progress) and PUT (journal draft) are used by Coping Tools.
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
         expose_headers=["X-Request-ID", "Retry-After", "X-Total-Count"],
         max_age=600,
@@ -77,7 +78,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(SecurityHeadersMiddleware)
 
     register_error_handlers(app)
-    for router in (health.router, auth.router, sessions.router, memory.router, journal.router, logs.router):
+    for router in (health.router, auth.router, sessions.router, memory.router, journal.router, coping.router,
+                   logs.router):
         app.include_router(router)
 
     # Every message goes through the safety layer before any AI call (app/services/companion.py).

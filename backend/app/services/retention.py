@@ -1,18 +1,19 @@
 """Data retention.
 
-Deletes transcript text (and the session's memory note) and journal entries older than
-RETENTION_DAYS, and empty sessions older than EMPTY_SESSION_GRACE. Session metadata is kept.
+Deletes transcript text (and the session's memory note), journal entries and drafts, and coping
+activities older than RETENTION_DAYS, and empty sessions older than EMPTY_SESSION_GRACE.
+Session metadata is kept.
 """
 
 import asyncio
 import logging
 from datetime import timedelta
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.db.models import ConversationSession, JournalEntry, Message
+from app.db.models import ConversationSession, CopingActivity, JournalDraft, JournalEntry, Message
 from app.db.session import get_sessionmaker
 from app.db.types import utc_now
 from app.services.event_log import log_event
@@ -45,11 +46,16 @@ def purge_expired(db: Session, retention_days: int) -> int:
         db.execute(update(ConversationSession).where(ConversationSession.id.in_(batch))
                    .values(transcript_purged_at=now, summary=None, summary_updated_at=None))
     journal = db.execute(delete(JournalEntry).where(JournalEntry.created_at < cutoff)).rowcount or 0
-    if removed or expired or empty or journal:
+    journal += db.execute(delete(JournalDraft).where(JournalDraft.updated_at < cutoff)).rowcount or 0
+    # Completed exercises by completion time; unfinished ones by their last update.
+    coping = db.execute(delete(CopingActivity).where(
+        func.coalesce(CopingActivity.completed_at, CopingActivity.updated_at) < cutoff)).rowcount or 0
+    if removed or expired or empty or journal or coping:
         log_event(db, "retention_purge",
-                  detail=f"rows={removed} sessions={len(expired)} empty_sessions={empty} journal_entries={journal}")
+                  detail=f"rows={removed} sessions={len(expired)} empty_sessions={empty} journal_entries={journal} "
+                         f"coping_activities={coping}")
     db.commit()
-    return removed + empty + journal
+    return removed + empty + journal + coping
 
 
 def _purge_once(retention_days: int) -> None:

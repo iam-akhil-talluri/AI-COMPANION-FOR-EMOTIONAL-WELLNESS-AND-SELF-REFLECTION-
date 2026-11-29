@@ -237,3 +237,19 @@ def test_admin_log_shows_safety_events(client, auth, admin_auth, openai):
     logs = client.get("/api/admin/logs", headers=admin_auth).json()
     messages = {entry["message"] for entry in logs}
     assert {"Safety check completed", "Safety concern routed to support resources"} <= messages
+
+
+def test_reopened_chat_keeps_the_support_resources(client, auth, openai):
+    """BUG-13: support and crisis replies show their resources again when the session is reopened."""
+    session_id = new_session(client, auth)
+    send(client, auth, session_id, "I had a long day")                       # ok: no resources
+    send(client, auth, session_id, "I can't cope with anything anymore.")    # support
+    send(client, auth, session_id, "I want to kill myself")                  # crisis
+    replies = [m for m in client.get(f"/api/sessions/{session_id}", headers=auth).json()["messages"]
+               if m["role"] == "assistant"]
+    assert [r["id"] for r in replies[0]["resources"]] == []
+    assert [r["id"] for r in replies[1]["resources"]] == ["988", "crisis_text_line", "nami"]
+    assert [r["id"] for r in replies[2]["resources"]] == ["988", "crisis_text_line", "emergency"]
+    assert all(set(r) == {"id", "name", "description", "action_label", "href"} for r in replies[2]["resources"])
+    exported = client.get("/api/sessions/export", headers=auth).json()["sessions"][0]["messages"]
+    assert exported[-1]["resources"][0]["href"] == "tel:988"

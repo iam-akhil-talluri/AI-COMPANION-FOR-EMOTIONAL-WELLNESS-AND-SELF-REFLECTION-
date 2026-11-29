@@ -38,6 +38,9 @@ EVENT_TYPES = {
     "history_exported",
     "journal_saved",
     "journal_deleted",
+    "coping_started",
+    "coping_completed",
+    "coping_discarded",
 }
 
 _LEVELS = {"info": logging.INFO, "warning": logging.WARNING, "error": logging.ERROR}
@@ -68,6 +71,9 @@ _LOG_LABELS = {
     "history_exported": ("Session", "User downloaded their history"),
     "journal_saved": ("Journal", "Journal entry saved"),
     "journal_deleted": ("Journal", "Journal entry deleted"),
+    "coping_started": ("Coping Tool", "Coping exercise started"),
+    "coping_completed": ("Coping Tool", "Coping exercise completed"),
+    "coping_discarded": ("Coping Tool", "Coping exercise discarded"),
 }
 _STATUS = {"info": "OK", "warning": "Warning", "error": "Error"}
 

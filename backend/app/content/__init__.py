@@ -59,3 +59,12 @@ def resources_for(kind: str) -> list[dict]:
     """The support resources for `kind` (crisis | abuse | support), as fresh copies."""
     data = _resources()
     return [dict(copy.deepcopy(data["resources"][key]), id=key) for key in data["sets"][kind]]
+
+
+def resource_kind_of(resources: list[dict]) -> str | None:
+    """Which set (crisis | abuse | support) a list of resources is, so a saved reply can show it again."""
+    ids = [resource.get("id") for resource in resources]
+    for kind in RESOURCE_KINDS:
+        if ids and ids == list(_resources()["sets"][kind]):
+            return kind
+    return None

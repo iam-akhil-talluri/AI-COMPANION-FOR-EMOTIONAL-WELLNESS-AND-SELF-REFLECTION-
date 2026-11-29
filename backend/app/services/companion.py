@@ -52,6 +52,7 @@ TEMPLATE_FOR = {
     "severe_distress": "severe_distress",
     "isolation": "isolation",
     "negated_risk": "severe_distress",
+    "warning_signs": "severe_distress",
     "concern_for_other": "concern_for_other",
 }
 

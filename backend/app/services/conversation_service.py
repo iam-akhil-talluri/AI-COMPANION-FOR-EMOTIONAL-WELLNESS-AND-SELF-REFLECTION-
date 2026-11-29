@@ -100,8 +100,8 @@ def recent_context(db: Session, session_id: str, limit: int) -> list[dict]:
     return [{"role": m.role, "content": m.content} for m in reversed(list(db.scalars(stmt)))]
 
 
-def add_message(db: Session, session_id: str, role: str, content: str) -> Message:
-    message = Message(session_id=session_id, role=role, content=content)
+def add_message(db: Session, session_id: str, role: str, content: str, resource_kind: str | None = None) -> Message:
+    message = Message(session_id=session_id, role=role, content=content, resource_kind=resource_kind)
     db.add(message)
     return message
 
@@ -120,7 +120,8 @@ def default_title(text: str, max_words: int = 6, max_chars: int = 160) -> str:
     words = text.split()
     title = " ".join(words[:max_words])
     if len(words) > max_words:
-        title += "..."
+        # "I feel a bit stressed today. Work..." -> "I feel a bit stressed today..." (not "today....")
+        title = title.rstrip(".,;:!?-") + "..."
     return title[:max_chars]
 
 

@@ -22,7 +22,9 @@ function toUiMessage(message) {
     id: message.id,
     role: message.role,
     text: message.content,
-    createdAt: message.created_at
+    createdAt: message.created_at,
+    // Support resources shown with a support or crisis reply, shown again when the chat is reopened.
+    resources: message.resources || []
   }
 }
 

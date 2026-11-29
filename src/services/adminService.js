@@ -2,18 +2,19 @@
   ADMIN SERVICE
 
   Admin Dashboard data from the backend (admin role only; no message text or usernames):
-  - GET /api/admin/analytics  usage, safety decisions, escalations, AI tokens and cost
+  - GET /api/admin/analytics  usage, safety decisions, escalations, coping-tool activity, AI tokens and cost
   - GET /api/admin/logs       recent operational events
   - GET /api/health           status of the backend, database, logging, safety layer and AI
-
-  Coping Tool Activity has no backend endpoint yet and keeps sample data in App.jsx.
 */
 
 import { ApiError, apiRequest } from './apiClient'
 
 // Maps GET /api/admin/analytics to the shape the dashboard cards use.
 export async function getAdminAnalytics(days = 7) {
-  const data = await apiRequest(`/api/admin/analytics?days=${days}`)
+  // Per-day charts use this browser's calendar days, not UTC days (e.g. 8 PM Saturday in
+  // New York is already Sunday in UTC). getTimezoneOffset() is UTC minus local, so negate it.
+  const utcOffsetMinutes = -new Date().getTimezoneOffset()
+  const data = await apiRequest(`/api/admin/analytics?days=${days}&utc_offset_minutes=${utcOffsetMinutes}`)
   const { overview, safety, escalations, ai_usage: ai } = data
 
   return {
@@ -30,6 +31,8 @@ export async function getAdminAnalytics(days = 7) {
     safetyDecisions: safety.decisions,
     boundaryReplies: safety.boundary_replies,
     repliesBlocked: safety.replies_blocked,
+    // Completions per tool across all users in the period: [{ tool, name, completed }]
+    copingTools: data.coping_tools || [],
     aiUsage: {
       model: ai.model,
       configured: ai.configured,

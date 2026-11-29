@@ -1,26 +1,48 @@
-"""Admin analytics: usage, safety decisions, escalations and AI cost.
+"""Admin analytics: usage, safety decisions, escalations, coping-tool activity and AI cost.
 
-Built only from anonymized metadata (sessions, safety_events, interactions). No message text
-and no usernames. Days are UTC calendar days.
+Built only from anonymized metadata (sessions, safety_events, interactions) and counts of coping
+activities and journal entries. No message or journal text and no usernames.
+
+Days are the viewer's calendar days: the dashboard sends its UTC offset (`utc_offset_minutes`, e.g. -300 for
+US Eastern), so evening activity is not counted on the next day. Without it, days are UTC days.
 """
 
 from collections import Counter, defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
-from app.db.models import ConversationSession, Interaction, SafetyEvent
+from app.db.models import ConversationSession, CopingActivity, Interaction, JournalEntry, SafetyEvent
 from app.db.types import utc_now
 from app.services.chat_service import month_to_date_cost
 
 CRISIS_ACTIONS = {"crisis_template", "journal_crisis_resources"}
 SUPPORT_ACTIONS = {"support_template", "ai_with_support_note", "journal_support_resources"}
 
+# Coping Tool Activity card, in display order.
+COPING_TOOL_NAMES = (("breathing", "Mindful Breathing"), ("grounding", "Grounding Exercise"),
+                     ("reflection", "Reflection Prompt"), ("journaling", "Journaling"))
 
-def _days(period_days: int) -> list[date]:
-    today = utc_now().date()
+
+def _coping_tools(db: Session, since) -> list[dict]:
+    """Completions in the period: exercises completed, reflection sessions used, journal entries saved."""
+    exercises = dict(db.execute(select(CopingActivity.tool, func.count(CopingActivity.id))
+                                .where(CopingActivity.status == "completed", CopingActivity.completed_at >= since)
+                                .group_by(CopingActivity.tool)).all())
+    counts = {
+        **exercises,
+        "reflection": db.scalar(select(func.count(ConversationSession.id))
+                                .where(ConversationSession.type == "reflection",
+                                       ConversationSession.created_at >= since,
+                                       ConversationSession.message_count > 0)) or 0,
+        "journaling": db.scalar(select(func.count(JournalEntry.id)).where(JournalEntry.created_at >= since)) or 0,
+    }
+    return [{"tool": tool, "name": name, "completed": counts.get(tool, 0)} for tool, name in COPING_TOOL_NAMES]
+
+
+def _days(today: date, period_days: int) -> list[date]:
     return [today - timedelta(days=offset) for offset in range(period_days - 1, -1, -1)]
 
 
@@ -28,10 +50,17 @@ def _day_label(day: date) -> str:
     return day.strftime("%a")
 
 
-def admin_analytics(db: Session, period_days: int = 7, settings: Settings | None = None) -> dict:
+def admin_analytics(db: Session, period_days: int = 7, settings: Settings | None = None,
+                    utc_offset_minutes: int = 0) -> dict:
     settings = settings or get_settings()
-    days = _days(period_days)
-    since = utc_now().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=period_days - 1)
+    # The viewer's local time = UTC + shift. `since` is the viewer's midnight, period_days - 1 days ago, in UTC.
+    shift = timedelta(minutes=utc_offset_minutes)
+    local_now = utc_now() + shift
+    days = _days(local_now.date(), period_days)
+    since = local_now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=period_days - 1) - shift
+
+    def local_day(moment: datetime) -> date:
+        return (moment + shift).date()
 
     # --- Overview and session frequency (sessions with at least one message) --------
     used = (ConversationSession.message_count > 0,)
@@ -39,7 +68,7 @@ def admin_analytics(db: Session, period_days: int = 7, settings: Settings | None
                              .where(ConversationSession.last_active >= since, *used)) or 0
     created = list(db.scalars(select(ConversationSession.created_at)
                               .where(ConversationSession.created_at >= since, *used)))
-    per_day = Counter(moment.date() for moment in created)
+    per_day = Counter(local_day(moment) for moment in created)
 
     # --- Safety --------------------------------------------------------------------
     # Memory notes (purpose "summary") count toward AI cost only, not toward chat or safety figures.
@@ -61,7 +90,7 @@ def admin_analytics(db: Session, period_days: int = 7, settings: Settings | None
     daily: dict[date, dict] = defaultdict(lambda: {"requests": 0, "input_tokens": 0, "output_tokens": 0, "cost": 0.0})
     models: dict[str, dict] = defaultdict(lambda: {"requests": 0, "tokens": 0, "cost": 0.0})
     for i in ai:
-        day = daily[i.created_at.date()]
+        day = daily[local_day(i.created_at)]
         day["requests"] += 1
         day["input_tokens"] += i.prompt_tokens
         day["output_tokens"] += i.completion_tokens
@@ -95,6 +124,7 @@ def admin_analytics(db: Session, period_days: int = 7, settings: Settings | None
             "by_category": [{"category": c, "count": n} for c, n in by_category.most_common()],
         },
         "escalations": {"total": crisis + support, "crisis": crisis, "support": support},
+        "coping_tools": _coping_tools(db, since),
         "ai_usage": {
             "model": settings.openai_model,
             "configured": settings.ai_configured,

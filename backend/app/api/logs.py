@@ -21,7 +21,10 @@ def admin_logs(limit: int = Query(default=50, ge=1, le=500), _: User = Depends(r
 
 
 @router.get("/admin/analytics", response_model=AdminAnalytics)
-def analytics(days: int = Query(default=7, ge=1, le=90), _: User = Depends(require_admin),
-              db: Session = Depends(get_db)) -> dict:
+def analytics(days: int = Query(default=7, ge=1, le=90),
+              utc_offset_minutes: int = Query(default=0, ge=-840, le=840,
+                                              description="The viewer's UTC offset (e.g. -300 for US Eastern), "
+                                                          "so per-day figures use their calendar days"),
+              _: User = Depends(require_admin), db: Session = Depends(get_db)) -> dict:
     """Aggregate usage, safety, escalation and AI cost figures. No message text or usernames."""
-    return admin_analytics(db, days)
+    return admin_analytics(db, days, utc_offset_minutes=utc_offset_minutes)

@@ -24,6 +24,16 @@ class SessionSummary(BaseModel):
     summary: str | None = None
 
 
+class SupportResource(BaseModel):
+    """A reviewed support resource (helpline or emergency service)."""
+
+    id: str
+    name: str
+    description: str
+    action_label: str
+    href: str
+
+
 class MessageOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -31,6 +41,8 @@ class MessageOut(BaseModel):
     role: Literal["user", "assistant"]
     content: str
     created_at: datetime
+    # Support resources that were shown with this reply (support and crisis replies), else [].
+    resources: list[SupportResource] = Field(default_factory=list)
 
 
 class SessionDetail(SessionSummary):
@@ -46,28 +58,38 @@ class ExportedJournalEntry(BaseModel):
     created_at: datetime
 
 
+class ExportedJournalDraft(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    prompt: str | None
+    content: str
+    updated_at: datetime
+
+
+class ExportedCopingActivity(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    tool: str
+    status: str
+    progress: int
+    started_at: datetime
+    completed_at: datetime | None
+
+
 class HistoryExport(BaseModel):
-    """Everything in the user's History and journal, for download."""
+    """Everything in the user's History, journal and coping tools, for download."""
 
     exported_at: datetime
     username: str
     sessions: list[SessionDetail]
     journal: list[ExportedJournalEntry] = Field(default_factory=list)
+    journal_draft: ExportedJournalDraft | None = None
+    coping_activities: list[ExportedCopingActivity] = Field(default_factory=list)
 
 
 class MessageCreate(BaseModel):
     # Hard upper bound; MAX_MESSAGE_CHARS is enforced in the chat service.
     content: str = Field(min_length=1, max_length=20000)
-
-
-class SupportResource(BaseModel):
-    """A reviewed support resource (helpline or emergency service)."""
-
-    id: str
-    name: str
-    description: str
-    action_label: str
-    href: str
 
 
 class ChatResponse(BaseModel):

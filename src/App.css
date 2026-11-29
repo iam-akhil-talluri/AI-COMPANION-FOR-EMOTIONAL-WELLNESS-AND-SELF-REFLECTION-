@@ -2648,3 +2648,58 @@ input:disabled {
 .message-end {
   scroll-margin-bottom: 110px;
 }
+
+/* Home: "Continue where you left off" (unfinished coping exercises and the journal draft) */
+.resume-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 20px;
+  padding: 16px 20px;
+  border: 1px solid var(--tp-foam);
+  border-radius: var(--tp-radius-medium);
+  background: var(--tp-mist);
+  color: var(--tp-deep);
+}
+
+.resume-card ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--tp-text);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* Coping Tools: saved progress, results and the journal draft status */
+.coping-progress,
+.coping-notice,
+.journal-draft-status {
+  margin: 10px 0 0;
+  text-align: center;
+}
+
+@media (max-width: 600px) {
+  .resume-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* Phones: long status badges (e.g. "Healthy (rules + OpenAI Moderation)") wrap instead of widening
+   the page, and History buttons are at least 44 px tall to tap. */
+@media (max-width: 600px) {
+  .tool-usage-item strong,
+  .admin-log-item strong,
+  .admin-health-item strong {
+    flex-shrink: 1;
+    margin-left: 8px;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+
+  .history-filter,
+  .session-delete-button {
+    min-height: 44px;
+  }
+}

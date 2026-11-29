@@ -30,9 +30,9 @@ teammate. It closes the setup, account, session, messaging and admin-log gaps li
 | Admin: Architecture Health (all six layers) | **Connected** | `GET /api/health` |
 | AI replies and safety screening (support resources, crisis routing, Safety Check Unavailable) | **Connected** | `POST /api/sessions/{id}/messages` (see `ai-and-safety.md`) |
 | Admin: Overview, Session Frequency, Escalations, Safety Decisions, Cost & AI Usage (with token and cost charts) | **Connected** | `GET /api/admin/analytics` |
-| My Insights, admin Coping Tool Activity | Not connected: no endpoint (Korey) | — |
+| My Insights, admin Coping Tool Activity | **Connected** | `GET /api/coping`, `GET /api/admin/analytics` (`coping_tools`) |
 | Journal save, list, delete | **Connected** | `GET/POST /api/journal`, `DELETE /api/journal/{id}` |
-| Breathing and grounding counts | Not connected: no endpoint | — |
+| Breathing and grounding progress, journal draft | **Connected** | `/api/coping/*`, `GET/PUT/DELETE /api/journal/draft` |
 
 **Update (safety and AI layer connected):** replies now come from the companion pipeline. `support` replies show
 support resource cards under the reply, `crisis` replies open the Support & Crisis Resources screen (with a "Back to
@@ -186,7 +186,6 @@ project. The backend was then run without it, to test the real current behaviour
 | "Safety Check Unavailable" triggered by the backend | Needs a `safety_unavailable` error from the safety layer | Emmanuel |
 | My Insights | No `GET /api/analytics/me` | Korey |
 | Admin Overview, Session Frequency, Escalations, Safety Decisions, Coping Tool Activity, Cost & AI Usage | No endpoints | Korey / Emmanuel |
-| Breathing and grounding counts | No endpoints; counts stay in the browser tab and reset on sign-out (Journaling in My Insights counts saved entries) | Team decision |
 
 These screens keep the existing sample data and behaviour, unchanged.
 

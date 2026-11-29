@@ -15,6 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
+from app.content import resource_kind_of
 from app.db.models import ConversationSession, Interaction, SafetyEvent
 from app.db.types import utc_now
 from app.errors import AppError
@@ -166,7 +167,8 @@ def send_message(db: Session, conversation: ConversationSession, message: str,
 
     if settings.store_transcripts:
         add_message(db, session_id, "user", text)
-        add_message(db, session_id, "assistant", reply.text)
+        # The support resources shown with the reply are shown again when the chat is reopened.
+        add_message(db, session_id, "assistant", reply.text, resource_kind_of(reply.resources))
         # A message that was escalated, or a bare greeting, never becomes the visible session title.
         if has_generic_title(conversation) and reply.status == "ok" and not is_greeting(text):
             conversation.title = default_title(text)

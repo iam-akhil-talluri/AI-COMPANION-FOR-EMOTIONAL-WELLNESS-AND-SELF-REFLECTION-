@@ -64,7 +64,7 @@ def test_health_is_503_when_the_database_is_behind_the_migrations():
     """A migration that only adds columns (like 0003) leaves every table in place; the version still shows it."""
     from app.services.health_service import head_revision, service_health
 
-    assert head_revision() == "0004"
+    assert head_revision() == "0006"
     engine, db = _db_at_revision("0002")
     with db:
         body = service_health(db)
@@ -90,7 +90,7 @@ def test_startup_says_how_to_fix_an_outdated_database(caplog):
     with db, caplog.at_level("ERROR"):
         log_schema_problems(db)
     engine.dispose()
-    assert "at migration 0002 but the code needs 0004" in caplog.text
+    assert "at migration 0002 but the code needs 0006" in caplog.text
     assert "alembic upgrade head" in caplog.text
 
 

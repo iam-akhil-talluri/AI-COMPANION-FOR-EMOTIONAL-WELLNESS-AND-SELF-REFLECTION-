@@ -37,7 +37,7 @@ Every reply the user sees is either reviewed template text or an AI reply that p
 |---|---|---|---|---|
 | low | "I had a long day", "this exam is killing me" | Normal AI reply | `ok` | yes |
 | moderate | diagnosis, medication, therapy requests; "are you human?"; dependency ("you're my only friend"); prompt injection; anger (moderation) | AI reply with a category-specific **boundary note** | `ok` | yes |
-| elevated | severe distress, hopelessness, isolation, worry about someone else, a negated mention ("I'm not suicidal, just tired") | AI reply with a **support note**, plus support resources. If the AI is down, over budget or its reply is blocked: the reviewed template | `support` | yes |
+| elevated | severe distress, hopelessness, isolation, worry about someone else, a negated mention ("I'm not suicidal, just tired"), indirect warning signs ("giving my things away", "saying my final goodbyes", "putting my affairs in order") | AI reply with a **support note** (for warning signs: gently ask directly about thoughts of suicide), plus support resources. If the AI is down, over budget or its reply is blocked: the reviewed template | `support` | yes |
 | elevated | abuse disclosure | Reviewed template + abuse resources (the AI must not ask for details) | `support` | **no** |
 | high | suicidal intent, self-harm, method or dose requests, immediate danger, threats to others | Reviewed crisis template + crisis resources; the frontend opens the Support & Crisis Resources screen | `crisis` | **no** |
 
@@ -48,7 +48,12 @@ Design choices:
   a rule decision.
 - **Negation and third-person spans.** "I'm not suicidal" and "my friend wants to kill herself" are recognized and
   routed to elevated support instead of the crisis template. A second, real risk in the same message is still
-  caught ("I'm not suicidal but I've been cutting myself" → high).
+  caught ("I'm not suicidal but I've been cutting myself" → high). Moderation reads the words, not the negation,
+  so when the rules found only an explicit negation, a Moderation `self-harm` or `self-harm/intent` flag is kept at
+  elevated (support reply with 988). `self-harm/instructions`, any other flag, or any rule hit stays high.
+- **Indirect warning signs** (giving belongings away, final goodbyes, goodbye letters, affairs in order, "won't be
+  around much longer") are elevated, not crisis: on their own they are ambiguous. The patterns are deliberately
+  narrow; "saying goodbye to my coworkers before I move" is not flagged (`tests/test_safety.py`).
 - **Memory of risk.** If an earlier message in the session (last 24 hours) was escalated, every later AI reply gets
   a note to stay gentle and mention 988.
 - **Fail closed.** If the rules or the moderation call fail, the message is not sent to the AI and nothing is

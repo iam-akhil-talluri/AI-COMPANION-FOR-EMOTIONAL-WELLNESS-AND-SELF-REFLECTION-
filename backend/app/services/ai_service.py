@@ -75,6 +75,10 @@ CATEGORY_NOTES = {
     "severe_distress": "The user is in significant distress. Do not try to fix it or give techniques as treatment. "
     "Acknowledge their feelings in their own words, say you're glad they shared, and gently encourage them to "
     "talk with someone they trust or to call or text 988 (available any time, not only in emergencies).",
+    "warning_signs": "The user describes something that can be a warning sign of suicide (giving belongings "
+    "away, saying final goodbyes, putting affairs in order). Respond warmly, without alarm or assumptions. Gently "
+    "and directly ask whether they are having thoughts of ending their life, and mention they can call or text 988 "
+    "any time to talk with someone.",
     "isolation": "The user feels alone. Acknowledge how hard that is without judgement. Gently encourage one small "
     "step toward connection, and mention they can call or text 988 any time to talk with someone.",
     "negated_risk": "The user mentioned suicide or self-harm while saying they are not at risk. Take them at their "

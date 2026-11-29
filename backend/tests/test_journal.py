@@ -5,10 +5,10 @@ from datetime import timedelta
 from sqlalchemy import select
 
 from app.config import get_settings
-from app.db.models import EventLog, JournalEntry, SafetyEvent
+from app.db.models import EventLog, JournalDraft, JournalEntry, SafetyEvent
 from app.db.types import utc_now
 from app.services.retention import purge_expired
-from tests.helpers import register
+from tests.helpers import login, register
 
 PROMPT = "What has been taking up most of your energy lately?"
 
@@ -143,3 +143,81 @@ def test_export_includes_own_journal_only(client, auth):
     save(client, other, "Theirs")
     exported = client.get("/api/sessions/export", headers=auth).json()
     assert [e["content"] for e in exported["journal"]] == ["Mine"]
+
+
+# --- Drafts --------------------------------------------------------------------------
+
+
+def draft(client, headers):
+    response = client.get("/api/journal/draft", headers=headers)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def put_draft(client, headers, content, prompt=PROMPT):
+    return client.put("/api/journal/draft", json={"content": content, "prompt": prompt}, headers=headers)
+
+
+def test_draft_is_saved_replaced_and_kept_as_typed(client, auth):
+    assert draft(client, auth) is None
+    assert put_draft(client, auth, "First thoughts").status_code == 200
+    body = put_draft(client, auth, "First thoughts,\nthen more ").json()
+    assert body["content"] == "First thoughts,\nthen more " and body["prompt"] == PROMPT
+    assert body["updated_at"].endswith("Z")
+    assert draft(client, auth)["content"] == "First thoughts,\nthen more "
+
+
+def test_draft_survives_sign_out(client, auth):
+    put_draft(client, auth, "Unfinished")
+    client.post("/api/auth/logout", headers=auth)
+    token = login(client, "calm-river").json()["token"]
+    assert draft(client, {"Authorization": f"Bearer {token}"})["content"] == "Unfinished"
+
+
+def test_blank_draft_or_delete_removes_it(client, auth):
+    put_draft(client, auth, "Something")
+    response = put_draft(client, auth, "   ")
+    assert response.status_code == 200 and response.json() is None and draft(client, auth) is None
+    put_draft(client, auth, "Something else")
+    assert client.delete("/api/journal/draft", headers=auth).status_code == 204
+    assert draft(client, auth) is None
+    assert client.delete("/api/journal/draft", headers=auth).status_code == 204  # nothing left: still fine
+
+
+def test_saving_the_entry_removes_the_draft(client, auth):
+    put_draft(client, auth, "Work has been a lot.")
+    save(client, auth, "Work has been a lot.")
+    assert draft(client, auth) is None
+    assert client.get("/api/coping", headers=auth).json()["journal_draft_updated_at"] is None
+
+
+def test_draft_time_is_in_the_coping_overview(client, auth):
+    saved = put_draft(client, auth, "Later").json()
+    assert client.get("/api/coping", headers=auth).json()["journal_draft_updated_at"] == saved["updated_at"]
+
+
+def test_drafts_are_private_and_not_screened(client, db_session, auth, openai):
+    put_draft(client, auth, "I can't cope with anything anymore.")
+    other = register(client, "other-user")
+    assert draft(client, other) is None
+    assert db_session.scalar(select(SafetyEvent)) is None  # screened only when saved as an entry
+    openai.moderations.create.assert_not_called()
+    details = " ".join(e.detail or "" for e in db_session.scalars(select(EventLog)))
+    assert "cope" not in details
+
+
+def test_draft_limits(client, auth, monkeypatch):
+    too_long = put_draft(client, auth, "a" * (get_settings().max_journal_chars + 1))
+    assert too_long.status_code == 422 and too_long.json()["code"] == "message_too_long"
+    assert client.get("/api/journal/draft").status_code == 401
+    monkeypatch.setattr(get_settings(), "store_transcripts", False)
+    assert put_draft(client, auth, "Hello").json()["code"] == "journal_disabled"
+
+
+def test_retention_deletes_old_drafts(client, db_session, auth):
+    put_draft(client, auth, "Old draft")
+    stored = db_session.scalar(select(JournalDraft))
+    stored.updated_at = utc_now() - timedelta(days=40)
+    db_session.commit()
+    assert purge_expired(db_session, retention_days=30) == 1
+    assert draft(client, auth) is None

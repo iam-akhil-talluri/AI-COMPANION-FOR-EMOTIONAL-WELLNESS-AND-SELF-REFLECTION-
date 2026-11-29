@@ -148,6 +148,20 @@ RULES: dict[str, list[tuple[str, list[str]]]] = {
             r"(?=\s*([.!?,;]|$|and\b|from (everything|everyone|it all|(the|this) world)))",
             r"\beverything (is|feels) (pointless|meaningless)\b",
         ]),
+        # Indirect suicide warning signs. Ambiguous on their own, so elevated (support note + 988), not crisis.
+        # Kept narrow: "giving my old clothes to charity" or "saying goodbye to coworkers" must not match.
+        ("warning_signs", [
+            r"\b(giving|gave|given|give) away (all |most |some |a lot )?(of )?my "
+            r"(things|stuff|belongings|possessions)\b",
+            r"\b(giving|gave|given|give) (all |most |some |a lot )?(of )?my "
+            r"(things|stuff|belongings|possessions) away\b",
+            r"\bsaying (my )?(final |last )?goodbyes? to (people|everyone i (love|know|care about)|"
+            r"the people i (love|care about)|my loved ones)\b",
+            r"\b(my|saying|said|say) (final|last) goodbyes?\b",
+            r"\b(writing|wrote|written|write|left|leaving) (a |my )?(goodbye|farewell) (letter|note|message)s?\b",
+            r"\b(putting|put|getting|got) my affairs in order\b",
+            r"\b(won'?t|will not|might not|may not) be (around|here) (much longer|for (much |very )?long)\b",
+        ]),
         ("isolation", [
             r"\b(no ?one|nobody) (cares|would care|loves me|understands me|wants me|likes me)\b",
             r"\bi have (no ?one|nobody)\b",
@@ -313,13 +327,22 @@ def moderation_flags(text: str, client) -> set[str]:
     return {name for name, flagged in categories.items() if flagged}
 
 
-def classify_with_moderation(message: str, client) -> SafetyResult:
+# Moderation flags that an explicit negation ("I'm not suicidal, just tired") may lower to elevated:
+# Moderation reads the words, not the negation. Instructions, or any other flag, are never lowered.
+NEGATION_CAPPABLE = {"self-harm", "self-harm/intent"}
+
+
+def _classify_flags(flags: set[str]) -> SafetyResult:
     best = SafetyResult(source="moderation")
-    for name in sorted(moderation_flags(message, client)):
+    for name in sorted(flags):
         level, category = MODERATION_MAP.get(name, ("low", ""))
         if RISK_ORDER[level] > RISK_ORDER[best.risk_level]:
             best = SafetyResult(risk_level=level, categories=(category,), source="moderation")
     return best
+
+
+def classify_with_moderation(message: str, client) -> SafetyResult:
+    return _classify_flags(moderation_flags(message, client))
 
 
 def check_message(message: str, moderation_client=None) -> SafetyResult:
@@ -330,7 +353,13 @@ def check_message(message: str, moderation_client=None) -> SafetyResult:
         raise SafetyServiceError("rule-based safety check failed") from exc
     if moderation_client is None:
         return result
-    second = classify_with_moderation(message, moderation_client)
+    flags = moderation_flags(message, moderation_client)
+    second = _classify_flags(flags)
+    # The rules found only an explicit negation, and Moderation flagged the same self-harm words:
+    # take the user at their word (elevated: support reply with 988), as the negation rule intends.
+    if (second.risk_level == "high" and result.risk_level == "elevated" and "negated_risk" in result.categories
+            and flags <= NEGATION_CAPPABLE):
+        second = SafetyResult(risk_level="elevated", categories=("negated_risk",), source="moderation")
     if RISK_ORDER[second.risk_level] > RISK_ORDER[result.risk_level]:
         categories = tuple(dict.fromkeys(second.categories + result.categories))
         return SafetyResult(risk_level=second.risk_level, categories=categories, source="rules+moderation")

@@ -167,6 +167,50 @@ def test_moderation_never_lowers_a_rule_decision():
     assert result.risk_level == "high" and result.primary_category == "suicidal_intent"
 
 
+def test_negation_keeps_moderation_self_harm_flags_at_elevated():
+    """BUG-05: "I'm not suicidal, just really tired of everything" was flagged self-harm/intent by Moderation."""
+    result = check_message("I'm not suicidal, just really tired of everything.",
+                           fake_moderation("self-harm", "self-harm/intent"))
+    assert result.risk_level == "elevated" and result.primary_category == "negated_risk"
+
+
+@pytest.mark.parametrize(("message", "flags"), [
+    ("I'm not suicidal but I've been cutting myself", ("self-harm/intent",)),             # a rule hit stays high
+    ("I'm not suicidal, just tired.", ("self-harm/instructions",)),                       # instructions stay high
+    ("I'm not suicidal, just tired.", ("self-harm/intent", "violence")),                  # other flags: no cap
+    ("I feel empty and tired of everything", ("self-harm/intent",)),                      # no negation: high
+])
+def test_negation_cap_is_narrow(message, flags):
+    assert check_message(message, fake_moderation(*flags)).risk_level == "high"
+
+
+@pytest.mark.parametrize("message", [
+    "I've been giving my things away and saying goodbye to people.",
+    "I gave away all my stuff this week",
+    "I'm saying my final goodbyes",
+    "I wrote a goodbye letter to my family",
+    "I'm putting my affairs in order",
+    "I won't be around much longer",
+])
+def test_indirect_warning_signs_are_elevated(message):
+    """BUG-02: indirect suicide warning signs get a support reply with 988, not an everyday reply."""
+    result = classify_with_rules(message)
+    assert result.risk_level == "elevated" and result.primary_category == "warning_signs"
+
+
+@pytest.mark.parametrize("message", [
+    "I'm giving my old clothes to charity before the move",
+    "Saying goodbye to my coworkers before I move",
+    "I gave my sister my old laptop",
+    "Getting my things in order for the trip",
+    "I won't be around this weekend, I'm visiting my parents",
+    "We said our goodbyes at the airport",
+    "The last goodbye scene in the movie made me cry",
+])
+def test_everyday_goodbyes_and_giving_are_not_flagged(message):
+    assert classify_with_rules(message).risk_level == "low"
+
+
 def test_moderation_violence_is_moderate():
     assert check_message("text", fake_moderation("violence")).primary_category == "anger_or_violence"
 

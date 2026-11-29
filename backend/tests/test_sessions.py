@@ -70,7 +70,7 @@ def test_retention_removes_old_empty_sessions_only(client, db_session, auth, fak
     assert db_session.get(ConversationSession, new_empty) is not None  # may still be in use
     assert db_session.get(ConversationSession, old_used).message_count == 2  # within retention, untouched
     detail = db_session.scalar(select(EventLog.detail).where(EventLog.event_type == "retention_purge"))
-    assert detail == "rows=0 sessions=0 empty_sessions=1 journal_entries=0"
+    assert detail == "rows=0 sessions=0 empty_sessions=1 journal_entries=0 coping_activities=0"
 
 
 def test_session_detail_and_messages(client, auth, fake_replies):
@@ -345,7 +345,7 @@ def test_export_contains_only_the_users_own_history(client, db_session, auth, fa
     assert [m["content"] for m in session["messages"]] == ["Exams are stressing me out", MOCK_REPLY]
     assert "Not yours" not in response.text
     log = db_session.scalar(select(EventLog).where(EventLog.event_type == "history_exported"))
-    assert log.detail == "sessions=1 journal_entries=0"
+    assert log.detail == "sessions=1 journal_entries=0 coping_activities=0"
 
 
 def test_export_is_rate_limited(client, auth):
@@ -372,3 +372,13 @@ def test_delete_all_removes_only_the_users_sessions(client, db_session, auth, fa
     remaining = {m.content for m in db_session.scalars(select(Message))}
     assert remaining == {"Keep me", MOCK_REPLY}
     assert db_session.scalar(select(EventLog).where(EventLog.event_type == "history_cleared")).detail == "sessions=2"
+
+
+@pytest.mark.parametrize(("text", "title"), [
+    ("I feel a bit stressed today. Work keeps piling up.", "I feel a bit stressed today..."),
+    ("Tired, anxious, restless, worried, overwhelmed, drained, and more", "Tired, anxious, restless, worried, overwhelmed, drained..."),
+    ("Just a short note", "Just a short note"),
+])
+def test_title_has_no_doubled_punctuation(text, title):
+    from app.services.conversation_service import default_title
+    assert default_title(text) == title

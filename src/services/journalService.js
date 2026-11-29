@@ -8,6 +8,9 @@
     { status: 'support', resources }     saved; show the support resources
     { status: 'crisis',  resources }     saved; open the Support & Crisis Resources screen
   Entries older than the server's retention period are deleted automatically.
+
+  Draft: the unsaved text is saved as the user types (GET/PUT/DELETE /api/journal/draft), so it
+  is still there after sign-out or a server restart. Saving the entry removes the draft.
 */
 
 import { apiRequest } from './apiClient'
@@ -55,4 +58,22 @@ export async function saveJournalEntry(text, prompt = null) {
 
 export async function deleteJournalEntry(entryId) {
   await apiRequest(`/api/journal/${encodeURIComponent(entryId)}`, { method: 'DELETE' })
+}
+
+function toUiDraft(draft) {
+  return draft ? { text: draft.content, prompt: draft.prompt, updatedAt: draft.updated_at } : null
+}
+
+// Resolves to { text, prompt, updatedAt } or null.
+export async function getJournalDraft() {
+  return toUiDraft(await apiRequest('/api/journal/draft'))
+}
+
+// Blank text removes the draft (resolves to null).
+export async function saveJournalDraft(text, prompt = null) {
+  return toUiDraft(await apiRequest('/api/journal/draft', { method: 'PUT', body: { content: text, prompt } }))
+}
+
+export async function discardJournalDraft() {
+  await apiRequest('/api/journal/draft', { method: 'DELETE' })
 }

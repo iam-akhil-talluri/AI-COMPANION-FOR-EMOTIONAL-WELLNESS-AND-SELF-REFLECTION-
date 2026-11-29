@@ -49,6 +49,12 @@ class User(Base):
     journal_entries: Mapped[list["JournalEntry"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
     )
+    journal_draft: Mapped["JournalDraft | None"] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True
+    )
+    coping_activities: Mapped[list["CopingActivity"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True
+    )
 
 
 class ConversationSession(Base):
@@ -89,9 +95,18 @@ class Message(Base):
     session_id: Mapped[str] = mapped_column(ForeignKey("sessions.id", ondelete="CASCADE"), index=True)
     role: Mapped[str] = mapped_column(String(20))
     content: Mapped[str] = mapped_column(Text)
+    # For a reply shown with support resources: which reviewed set (crisis | abuse | support).
+    resource_kind: Mapped[str | None] = mapped_column(String(20), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
 
     session: Mapped[ConversationSession] = relationship(back_populates="messages")
+
+    @property
+    def resources(self) -> list[dict]:
+        """The reviewed resources shown with this reply (current wording), or []."""
+        from app.content import resources_for
+
+        return resources_for(self.resource_kind) if self.resource_kind else []
 
 
 class JournalEntry(Base):
@@ -111,6 +126,55 @@ class JournalEntry(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, index=True)
 
     user: Mapped[User] = relationship(back_populates="journal_entries")
+
+
+class JournalDraft(Base):
+    """The user's unsaved journal writing (one per user), kept so it survives sign-out and restarts.
+
+    Not safety-checked and never read by an AI: it is screened when it is saved as an entry.
+    """
+
+    __tablename__ = "journal_drafts"
+    __table_args__ = (MYSQL_TABLE_OPTIONS,)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    prompt: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    content: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, index=True)
+
+    user: Mapped[User] = relationship(back_populates="journal_draft")
+
+
+COPING_TOOLS = ("breathing", "grounding")
+COPING_STATUSES = ("in_progress", "completed")
+
+
+class CopingActivity(Base):
+    """One use of a guided coping exercise (Coping Tools). No text: tool, progress and times only.
+
+    in_progress until the user completes it (discarding deletes the row). progress is the number of
+    full breathing cycles, or the grounding steps done.
+    """
+
+    __tablename__ = "coping_activities"
+    __table_args__ = (
+        CheckConstraint(_in("tool", COPING_TOOLS), name="ck_coping_activities_tool"),
+        CheckConstraint(_in("status", COPING_STATUSES), name="ck_coping_activities_status"),
+        Index("ix_coping_activities_user_status", "user_id", "status"),
+        MYSQL_TABLE_OPTIONS,
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    tool: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(20), default="in_progress")
+    progress: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
+    completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True, index=True)
+
+    user: Mapped[User] = relationship(back_populates="coping_activities")
 
 
 RISK_LEVELS = ("low", "moderate", "elevated", "high")

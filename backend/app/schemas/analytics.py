@@ -1,6 +1,8 @@
 from datetime import date
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from app.schemas.coping import CopingToolCount
 
 
 class Overview(BaseModel):
@@ -87,4 +89,6 @@ class AdminAnalytics(BaseModel):
     session_frequency: list[DayCount]
     safety: SafetyStats
     escalations: Escalations
+    # Coping Tool Activity: completions per tool across all users in the period (counts only).
+    coping_tools: list[CopingToolCount] = Field(default_factory=list)
     ai_usage: AIUsage

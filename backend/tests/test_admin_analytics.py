@@ -1,6 +1,7 @@
 """Tests for the admin analytics endpoint and the safety and AI health rows."""
 
 import pytest
+from sqlalchemy import select
 
 from app.config import get_settings
 from tests.helpers import new_session, register, send
@@ -93,3 +94,50 @@ def test_health_rows_with_ai(client, auth, openai):
     openai.chat.completions.create.side_effect = None
     send(client, auth, new_session(client, auth), "hello again")
     assert health_rows(client)["AI Service"]["status"] == "Healthy"
+
+
+def test_days_follow_the_viewers_time_zone(client, db_session, admin_auth, monkeypatch):
+    """8 PM Saturday in New York is 1 AM Sunday UTC: an Eastern viewer sees it on Saturday."""
+    from datetime import UTC, datetime
+
+    from app.db.models import ConversationSession, Interaction, User
+    from app.services import analytics_service
+
+    saturday_evening = datetime(2026, 11, 29, 1, 0, tzinfo=UTC)  # Sat 28 Nov, 8 PM Eastern
+    monkeypatch.setattr(analytics_service, "utc_now", lambda: saturday_evening)
+    user_id = db_session.scalar(select(User.id))
+    db_session.add(ConversationSession(id="tz-session", user_id=user_id, created_at=saturday_evening,
+                                       last_active=saturday_evening, message_count=2))
+    db_session.add(Interaction(status="ok", used_ai=True, safety_checked=True, risk_level="low", model="gpt-test",
+                               prompt_tokens=700, completion_tokens=40, created_at=saturday_evening))
+    db_session.commit()
+
+    eastern = client.get(
+        "/api/admin/analytics?days=7&utc_offset_minutes=-300", headers=admin_auth).json()
+    assert [(d["day"], str(d["date"])) for d in eastern["ai_usage"]["daily"]][-1] == ("Sat", "2026-11-28")
+    assert eastern["ai_usage"]["daily"][-1]["input_tokens"] == 700
+    assert eastern["session_frequency"][-1] == {"date": "2026-11-28", "day": "Sat", "count": 1}
+
+    utc = analytics(client, admin_auth)  # no offset: UTC days, as before
+    assert utc["ai_usage"]["daily"][-1]["day"] == "Sun" and utc["ai_usage"]["daily"][-1]["input_tokens"] == 700
+
+
+def test_activity_before_the_viewers_window_is_left_out(client, db_session, admin_auth, monkeypatch):
+    """The 7-day window starts at the viewer's midnight, not UTC midnight."""
+    from datetime import UTC, datetime
+
+    from app.db.models import Interaction
+    from app.services import analytics_service
+
+    monkeypatch.setattr(analytics_service, "utc_now", lambda: datetime(2026, 11, 29, 1, 0, tzinfo=UTC))
+    # Fri 21 Nov 11 PM Eastern (Sat 04:00 UTC): outside Sat 22 - Sat 28 for an Eastern viewer.
+    db_session.add(Interaction(status="ok", used_ai=True, safety_checked=True, model="gpt-test", prompt_tokens=5,
+                               created_at=datetime(2026, 11, 22, 4, 0, tzinfo=UTC)))
+    db_session.commit()
+    body = client.get("/api/admin/analytics?days=7&utc_offset_minutes=-300", headers=admin_auth).json()
+    assert body["ai_usage"]["requests"] == 0
+
+
+@pytest.mark.parametrize("offset", [-841, 841, "x"])
+def test_utc_offset_is_validated(client, admin_auth, offset):
+    assert client.get(f"/api/admin/analytics?utc_offset_minutes={offset}", headers=admin_auth).status_code == 422

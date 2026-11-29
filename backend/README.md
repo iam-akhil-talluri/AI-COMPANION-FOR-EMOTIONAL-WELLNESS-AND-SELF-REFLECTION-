@@ -13,7 +13,8 @@ IT 7993 Capstone, Fall 2026. Sponsor: Capgemini America, Inc. Team P05-01.
 - **Conversation and reflection sessions**: create, list (own sessions only), open, delete, and send messages.
 - **Conversation memory**: messages are stored per session; the last `CONTEXT_MESSAGES` (default 30, about 15 exchanges) messages are passed to the reply provider with each new message. A retention job removes old text after `RETENTION_DAYS`.
 - **Cross-session memory**: a short, safety-checked note per finished session; the newest notes from a user's other sessions go with each reply. On by default; users can turn it off and view or forget notes (`/api/memory`). Crisis sessions are never remembered.
-- **Journal**: private journal entries from Coping Tools (`/api/journal`), safety-checked when saved (support or crisis resources for risky writing), never read by the AI, included in the export and removed after `RETENTION_DAYS`.
+- **Journal**: private journal entries from Coping Tools (`/api/journal`), safety-checked when saved (support or crisis resources for risky writing), never read by the AI, included in the export and removed after `RETENTION_DAYS`. The unsaved text is kept as a draft (`/api/journal/draft`), so it survives sign-out and restarts; saving the entry removes it.
+- **Coping tools**: breathing and grounding progress per user (`/api/coping`): start or resume, save progress (full breathing cycles), complete (breathing needs one full cycle) or discard. Unfinished exercises show on Home ("Continue where you left off"); completed counts feed My Insights and the admin Coping Tool Activity card (breathing, grounding, reflection sessions used, journal entries). No text and no AI; own data only, included in the export, removed after `RETENTION_DAYS`.
 - **History**: filter by type, search titles and message text, paging (`X-Total-Count`), export as JSON (`GET /api/sessions/export`) and delete all (`DELETE /api/sessions`).
 - **Operational logging**: what happened (event type, level), never what anyone wrote. Admins read it at `GET /api/admin/logs`.
 - Rate limits, length limits, one error format, security headers, request IDs, Alembic migrations, health check, Docker image.
@@ -101,8 +102,9 @@ backend/
     config.py          every setting (environment variables / .env)
     errors.py          one error shape: {"code", "detail"}
     middleware.py      unexpected-error guard, request size limit, request IDs, security headers
-    api/               routes: auth, sessions (+ messages, export), memory, journal, logs (admin), health
-    services/          conversation_service, chat_service, memory_service, reply_provider, user_service, security,
+    api/               routes: auth, sessions (+ messages, export), memory, journal (+ draft), coping, logs (admin), health
+    services/          conversation_service, chat_service, memory_service, journal_service, coping_service,
+                       analytics_service, reply_provider, user_service, security,
                        rate_limiter, event_log, retention, health_service
     db/                SQLAlchemy models, UTC datetime type, engine/session
     schemas/           request and response models (the API contract)

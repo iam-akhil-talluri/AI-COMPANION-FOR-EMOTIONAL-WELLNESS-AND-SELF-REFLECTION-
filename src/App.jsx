@@ -50,13 +50,17 @@ Full details: backend/docs/frontend-integration.md
      GET /api/admin/analytics                          CONNECTED
    Admin "Recent Log Events": GET /api/admin/logs      CONNECTED
    Admin "Architecture Health": GET /api/health        CONNECTED
-   My Insights coping counts                           Journaling from GET /api/journal;
-                                                       breathing and grounding in this tab only
-   Admin Coping Tool Activity                          SAMPLE DATA (no endpoint yet)
+   My Insights coping counts: GET /api/coping          CONNECTED
+   Admin Coping Tool Activity: GET /api/admin/analytics CONNECTED
 
-8. COPING TOOLS
+8. COPING TOOLS (services/copingService.js, services/journalService.js)
    Static, reviewed frontend content; no AI. Journal entries are saved,
    listed and deleted through /api/journal and safety-checked when saved.
+   The unsaved journal text is kept as a draft (/api/journal/draft), and
+   breathing and grounding progress through /api/coping, so both survive
+   sign-out and server restarts ("Continue where you left off" on Home).
+   The exercises still run when the server can't be reached; they are
+   just not saved.
 
 ============================================================
 */
@@ -64,7 +68,7 @@ Full details: backend/docs/frontend-integration.md
 
 import { useState, useEffect, useRef } from 'react'
 import './App.css'
-import { ApiError, onUnauthorized } from './services/apiClient'
+import { ApiError, getToken, onUnauthorized } from './services/apiClient'
 import { register, restoreSession, signIn, signOut } from './services/authService'
 import {
   MAX_MESSAGE_LENGTH,
@@ -80,9 +84,19 @@ import { forgetAllNotes, forgetNote, getMemory, setMemoryEnabled } from './servi
 import {
   MAX_JOURNAL_LENGTH,
   deleteJournalEntry,
+  getJournalDraft,
   listJournal,
+  saveJournalDraft,
   saveJournalEntry
 } from './services/journalService'
+import {
+  MIN_BREATHING_CYCLES,
+  completeCoping,
+  discardCoping,
+  getCoping,
+  saveCopingProgress,
+  startCoping
+} from './services/copingService'
 import {
   formatLogTime,
   formatNumber,
@@ -184,7 +198,7 @@ function MessageBubble({ item }) {
 
 // MY ANALYTICS SCREEN
 // Session metrics are calculated from the authenticated user's sessions.
-// Journaling counts saved journal entries; breathing and grounding are tracked in this browser tab.
+// Coping counts come from GET /api/coping: completed exercises and saved journal entries.
 
 
 // ADMIN DASHBOARD DATA
@@ -206,6 +220,7 @@ const EMPTY_ADMIN_ANALYTICS = {
   safetyDecisions: { clear: 0, concern: 0, error: 0 },
   boundaryReplies: 0,
   repliesBlocked: 0,
+  copingTools: [],
   aiUsage: {
     model: '',
     configured: false,
@@ -225,13 +240,37 @@ const EMPTY_ADMIN_ANALYTICS = {
   }
 }
 
-// Coping Tool Activity: sample data (no backend endpoint for coping-tool usage yet).
-const SAMPLE_COPING_TOOLS = [
-  { name: 'Mindful Breathing', completed: 48 },
-  { name: 'Grounding Exercise', completed: 31 },
-  { name: 'Reflection Prompt', completed: 26 },
-  { name: 'Journaling', completed: 19 }
-]
+// GET /api/coping before it has loaded (or for a signed-out user).
+const EMPTY_COPING = {
+  inProgress: [],
+  completed: { breathing: 0, grounding: 0, journaling: 0 },
+  journalDraftUpdatedAt: null,
+  loaded: false
+}
+
+// Pause in typing after which the journal draft is saved.
+const DRAFT_SAVE_DELAY_MS = 800
+
+const BREATHING_PHASES = ['Inhale', 'Hold Full', 'Exhale', 'Hold Empty']
+
+// "Continue where you left off" line for an unfinished exercise.
+function resumeLabel(activity) {
+  if (activity.tool === 'breathing') {
+    return activity.progress > 0
+      ? `Mindful Breathing: ${activity.progress} ${activity.progress === 1 ? 'cycle' : 'cycles'} done`
+      : 'Mindful Breathing: started'
+  }
+  return 'Grounding: ready to complete'
+}
+
+function formatDraftTime(isoDate) {
+  return new Date(isoDate).toLocaleString('en-US', {
+    month: 'long',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit'
+  })
+}
 
 
 function App() {
@@ -310,13 +349,30 @@ function App() {
   const screenLoading = ['history', 'analytics', 'admin'].includes(currentScreen) && loadedScreen.screen !== currentScreen
   const screenLoadError = loadedScreen.screen === currentScreen ? loadedScreen.error : ''
 
-  // COPING TOOL USAGE
-  // Counted in this browser tab only: the backend has no coping-usage endpoint yet.
-  const [copingUsage, setCopingUsage] = useState({
-    journaling: 0,
-    grounding: 0,
-    breathing: 0
-  })
+  // COPING TOOLS (GET /api/coping): unfinished exercises, completed counts and the draft time.
+  // Saved on the server, so they survive sign-out and restarts.
+  const [coping, setCoping] = useState(EMPTY_COPING)
+  // Shown on Coping Tools: progress could not be loaded or saved (the exercises still work).
+  const [copingError, setCopingError] = useState('')
+  const [copingNotice, setCopingNotice] = useState('')
+  // 'breathing' | 'grounding' while that exercise's request runs
+  const [copingBusy, setCopingBusy] = useState(null)
+  const [groundingStarted, setGroundingStarted] = useState(false)
+  // The running breathing exercise on the server (null when it could not be saved).
+  const breathingActivityRef = useRef(null)
+  const breathingPhaseRef = useRef('Inhale')
+  // Full box-breathing cycles done (also the exercise's saved progress).
+  const breathingCyclesRef = useRef(0)
+  const [breathingCycles, setBreathingCycles] = useState(0)
+
+  // JOURNAL DRAFT (/api/journal/draft): the unsaved text, saved once typing pauses.
+  // Nothing is saved until the existing draft has loaded, so an empty box never overwrites it.
+  const [draftReady, setDraftReady] = useState(false)
+  const draftReadyRef = useRef(false)
+  // The text the server has, and the box's latest text (read when leaving the screen).
+  const savedDraftRef = useRef('')
+  const journalTextRef = useRef('')
+  const [draftNotice, setDraftNotice] = useState('')
 
   const [journalText, setJournalText] = useState('')
   // Journal (GET /api/journal): saved entries, total count and how long entries are kept.
@@ -356,7 +412,20 @@ function App() {
     setCurrentUser(null)
     setAdminLogin(false)
     setBreathingActive(false)
-    setCopingUsage({ journaling: 0, grounding: 0, breathing: 0 })
+    breathingActivityRef.current = null
+    breathingCyclesRef.current = 0
+    setBreathingCycles(0)
+    setGroundingStarted(false)
+    setCoping(EMPTY_COPING)
+    setCopingError('')
+    setCopingNotice('')
+    setCopingBusy(null)
+    // No draft save after sign-out: the next user must not get this text.
+    draftReadyRef.current = false
+    setDraftReady(false)
+    savedDraftRef.current = ''
+    journalTextRef.current = ''
+    setDraftNotice('')
     setJournalText('')
     setJournal({ entries: [], total: 0, retentionDays: 0, loaded: false })
     setJournalError('')
@@ -416,11 +485,12 @@ function App() {
   // History also reloads its first page when the type tab or the search changes.
   useEffect(() => {
     const loaders = {
-      // My Insights counts every session (the backend allows up to 200 per request) and journal entry.
+      // My Insights counts every session (the backend allows up to 200 per request),
+      // completed coping exercises and saved journal entries.
       analytics: async () => {
-        const [page, saved] = await Promise.all([listSessions({ limit: 200 }), listJournal({ limit: 1 })])
+        const [page, overview] = await Promise.all([listSessions({ limit: 200 }), getCoping()])
         setConversationSessions(page.sessions)
-        setJournal((current) => ({ ...current, total: saved.total }))
+        setCoping({ ...overview, loaded: true })
       },
       history: async () => {
         const page = await listSessions({ type: historyType, q: historySearch, limit: HISTORY_PAGE_SIZE })
@@ -504,6 +574,78 @@ function App() {
     }
   }, [currentScreen])
 
+  // COPING PROGRESS: unfinished exercises, completed counts and the journal draft.
+  // Home uses it for "Continue where you left off"; Coping Tools also restores the draft.
+  // Loaded separately so these screens still work if the request fails.
+  useEffect(() => {
+    const onCopingTools = currentScreen === 'coping-tools'
+    if (!onCopingTools && !(currentScreen === 'home' && userRole === 'user')) return
+
+    let cancelled = false
+    Promise.all([getCoping(), onCopingTools ? getJournalDraft() : null])
+      .then(([overview, draft]) => {
+        if (cancelled) return
+        setCoping({ ...overview, loaded: true })
+        if (!onCopingTools) return
+
+        setGroundingStarted((started) => started || overview.inProgress.some((a) => a.tool === 'grounding'))
+        savedDraftRef.current = draft ? draft.text : ''
+        if (draft) {
+          // Keep anything typed while the draft was loading.
+          setJournalText((current) => current || draft.text)
+          setDraftNotice(`Draft restored from ${formatDraftTime(draft.updatedAt)}.`)
+        }
+        draftReadyRef.current = true
+        setDraftReady(true)
+        setCopingError('')
+      })
+      .catch((error) => {
+        if (cancelled) return
+        console.error('Unable to load coping progress:', error)
+        if (onCopingTools) {
+          setCopingError('We could not load your saved progress. The exercises still work, but your progress may not be saved.')
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [currentScreen, userRole])
+
+  // JOURNAL DRAFT: save the text once typing pauses. Blank text removes the draft.
+  useEffect(() => {
+    journalTextRef.current = journalText
+    if (currentScreen !== 'coping-tools' || !draftReady || journalText === savedDraftRef.current) return
+
+    const timer = setTimeout(() => saveDraft(journalText), DRAFT_SAVE_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [journalText, currentScreen, draftReady])
+
+  // Leaving Coping Tools saves what was typed since the last save.
+  useEffect(() => {
+    if (currentScreen !== 'coping-tools') return
+    return () => {
+      if (draftReadyRef.current && journalTextRef.current !== savedDraftRef.current) {
+        saveDraft(journalTextRef.current)
+      }
+    }
+  }, [currentScreen])
+
+  function saveDraft(text) {
+    // Not after sign-out or an expired sign-in.
+    if (!getToken()) return
+    saveJournalDraft(text, JOURNAL_PROMPT)
+      .then(() => {
+        savedDraftRef.current = text
+        setDraftNotice(text.trim() ? 'Draft saved.' : '')
+        setCoping((current) => ({
+          ...current,
+          journalDraftUpdatedAt: text.trim() ? new Date().toISOString() : null
+        }))
+      })
+      .catch((error) => console.error('Unable to save the journal draft:', error))
+  }
+
   // JOURNAL: save an entry (POST /api/journal). It is safety-checked: a support reply shows
   // resources under the form; a crisis opens the Support & Crisis Resources screen.
   async function saveJournal(event) {
@@ -520,6 +662,14 @@ function App() {
         ...current,
         entries: [saved.entry, ...current.entries],
         total: current.total + 1
+      }))
+      // The server removed the draft with the save; nothing left to save.
+      savedDraftRef.current = ''
+      setDraftNotice('')
+      setCoping((current) => ({
+        ...current,
+        journalDraftUpdatedAt: null,
+        completed: { ...current.completed, journaling: current.completed.journaling + 1 }
       }))
       setJournalText('')
       setJournalNotice({
@@ -578,6 +728,10 @@ function App() {
         ...current,
         entries: current.entries.filter((item) => item.id !== entry.id),
         total: Math.max(0, current.total - 1)
+      }))
+      setCoping((current) => ({
+        ...current,
+        completed: { ...current.completed, journaling: Math.max(0, current.completed.journaling - 1) }
       }))
     } catch (error) {
       console.error('Unable to delete journal entry:', error)
@@ -746,6 +900,8 @@ function App() {
 
 
 
+  // BREATHING TIMER: 4 seconds per phase. Back at Inhale, one full cycle is done and saved
+  // (PATCH /api/coping/activities/{id}), so the exercise can continue after sign-out.
   useEffect(() => {
     if (!breathingActive) return
     countRef.current = 4
@@ -756,31 +912,163 @@ function App() {
         setBreathingCount(countRef.current)
         return
       }
-      setBreathingPhase((currentPhase) => {
-        if (currentPhase === 'Inhale') {
-          return 'Hold Full'
+      const next = BREATHING_PHASES[(BREATHING_PHASES.indexOf(breathingPhaseRef.current) + 1) % BREATHING_PHASES.length]
+      if (next === 'Inhale') {
+        breathingCyclesRef.current += 1
+        setBreathingCycles(breathingCyclesRef.current)
+        if (breathingActivityRef.current) {
+          saveCopingProgress(breathingActivityRef.current, breathingCyclesRef.current)
+            .then(updateUnfinished)
+            .catch((error) => console.error('Unable to save breathing progress:', error))
         }
-        if (currentPhase === 'Hold Full') {
-          return 'Exhale'
-        }
-        if (currentPhase === 'Exhale') {
-          return 'Hold Empty'
-        }
-        return 'Inhale'
-      })
+      }
+      breathingPhaseRef.current = next
+      setBreathingPhase(next)
       countRef.current = 4
       setBreathingCount(4)
 
     }, 1000)
     return () => clearInterval(timer)
   }, [breathingActive])
-  const [groundingStarted, setGroundingStarted] = useState(false)
 
-  function recordCopingUsage(tool) {
-    setCopingUsage((currentUsage) => ({
-      ...currentUsage,
-      [tool]: currentUsage[tool] + 1
+  // COPING EXERCISES (POST /api/coping/...). If the server can't be reached the exercise
+  // still runs; it just isn't saved.
+  function updateUnfinished(activity) {
+    setCoping((current) => ({
+      ...current,
+      inProgress: [activity, ...current.inProgress.filter((item) => item.id !== activity.id)]
     }))
+  }
+
+  function finishActivity(activity, completed) {
+    setCoping((current) => ({
+      ...current,
+      inProgress: current.inProgress.filter((item) => item.id !== activity.id),
+      completed: completed
+        ? { ...current.completed, [activity.tool]: current.completed[activity.tool] + 1 }
+        : current.completed
+    }))
+  }
+
+  function copingFailed(error, action) {
+    console.error(`Unable to ${action}:`, error)
+    // 401: the sign-in expired and the login screen is already open.
+    if (error.status === 401) return
+    setCopingError(error.status > 0
+      ? error.message
+      : 'We could not reach the server, so this exercise is not being saved. You can still use it.')
+  }
+
+  // Pauses the breathing animation. The unfinished exercise stays saved with its cycles.
+  function pauseBreathing() {
+    setBreathingActive(false)
+    breathingPhaseRef.current = 'Inhale'
+    setBreathingPhase('Inhale')
+    setBreathingCount(4)
+    breathingActivityRef.current = null
+  }
+
+  async function startBreathing() {
+    if (copingBusy) return
+    setCopingBusy('breathing')
+    setCopingError('')
+    setCopingNotice('')
+    let cycles = 0
+    try {
+      // Continues the unfinished exercise (and its cycles) if there is one.
+      const activity = await startCoping('breathing')
+      breathingActivityRef.current = activity.id
+      cycles = activity.progress
+      updateUnfinished(activity)
+    } catch (error) {
+      breathingActivityRef.current = null
+      copingFailed(error, 'start the breathing exercise')
+      if (error.status === 401) return
+    } finally {
+      setCopingBusy(null)
+    }
+    breathingCyclesRef.current = cycles
+    setBreathingCycles(cycles)
+    breathingPhaseRef.current = 'Inhale'
+    setBreathingPhase('Inhale')
+    setBreathingCount(4)
+    setBreathingActive(true)
+  }
+
+  // Stop: completed after at least one full cycle; stopped earlier, the attempt is discarded.
+  async function stopBreathing() {
+    const activityId = breathingActivityRef.current
+    const cycles = breathingCyclesRef.current
+    pauseBreathing()
+    if (!activityId) return
+
+    setCopingBusy('breathing')
+    try {
+      if (cycles >= MIN_BREATHING_CYCLES) {
+        finishActivity(await completeCoping(activityId, cycles), true)
+        setCopingNotice(`Breathing exercise completed: ${cycles} ${cycles === 1 ? 'cycle' : 'cycles'}.`)
+      } else {
+        await discardCoping(activityId)
+        finishActivity({ id: activityId, tool: 'breathing' }, false)
+        setCopingNotice('Stopped before a full cycle, so this one was not counted.')
+      }
+    } catch (error) {
+      copingFailed(error, 'finish the breathing exercise')
+    } finally {
+      setCopingBusy(null)
+    }
+  }
+
+  async function discardActivity(activity) {
+    if (copingBusy) return
+    setCopingBusy(activity.tool)
+    setCopingError('')
+    setCopingNotice('')
+    try {
+      await discardCoping(activity.id)
+      finishActivity(activity, false)
+      if (activity.tool === 'grounding') setGroundingStarted(false)
+    } catch (error) {
+      copingFailed(error, 'discard the exercise')
+    } finally {
+      setCopingBusy(null)
+    }
+  }
+
+  async function startGrounding() {
+    if (copingBusy) return
+    setCopingBusy('grounding')
+    setCopingError('')
+    setCopingNotice('')
+    try {
+      updateUnfinished(await startCoping('grounding'))
+    } catch (error) {
+      copingFailed(error, 'start the grounding exercise')
+      if (error.status === 401) return
+    } finally {
+      setCopingBusy(null)
+    }
+    setGroundingStarted(true)
+  }
+
+  async function completeGrounding() {
+    if (copingBusy) return
+    const activity = coping.inProgress.find((item) => item.tool === 'grounding')
+    setGroundingStarted(false)
+    // Not saved when it was started while the server couldn't be reached.
+    if (!activity) return
+
+    setCopingBusy('grounding')
+    setCopingError('')
+    try {
+      finishActivity(await completeCoping(activity.id), true)
+      setCopingNotice('Grounding exercise completed.')
+    } catch (error) {
+      setGroundingStarted(true)
+      copingFailed(error, 'complete the grounding exercise')
+    } finally {
+      setCopingBusy(null)
+    }
   }
 
   // AUTHENTICATION
@@ -916,9 +1204,13 @@ function App() {
     } catch (error) {
       console.error('Unable to create reflection session:', error)
 
-      setScreenNotice('')
-      setReturnScreen('reflection')
-      setCurrentScreen('safety-error')
+      // No message was sent, so this is not a safety-check failure: say what happened here.
+      // An expired sign-in has already opened the login screen.
+      if (error.status !== 401) {
+        setScreenNotice(error.status > 0
+          ? error.message
+          : 'We could not start this reflection. Check your connection and try again.')
+      }
     } finally {
       setStartingReflection(false)
     }
@@ -1008,10 +1300,9 @@ function App() {
     if (currentScreen !== 'safety-error') {
       setReturnScreen(currentScreen)
     }
-    // Stop the breathing exercise so it doesn't keep running in the background
-    setBreathingActive(false)
-    setBreathingPhase('Inhale')
-    setBreathingCount(4)
+    // Pause the breathing exercise so it doesn't keep running in the background
+    // (it stays saved and can be continued from Coping Tools).
+    pauseBreathing()
     setCurrentScreen('support-resources')
   }
 
@@ -1218,6 +1509,28 @@ function App() {
                 <p>
                   Choose an option below to reflect, chat or use a guided coping tool.
                 </p>
+
+                {/* CONTINUE WHERE YOU LEFT OFF: unfinished exercises and the journal draft (GET /api/coping) */}
+                {(coping.inProgress.length > 0 || coping.journalDraftUpdatedAt) && (
+                  <div className='resume-card'>
+                    <div>
+                      <strong>Continue where you left off</strong>
+                      <ul>
+                        {coping.inProgress.map((activity) => (
+                          <li key={activity.id}>{resumeLabel(activity)}</li>
+                        ))}
+                        {coping.journalDraftUpdatedAt && <li>Journaling: unsaved draft</li>}
+                      </ul>
+                    </div>
+                    <button
+                      className='secondary-button'
+                      type='button'
+                      onClick={() => setCurrentScreen('coping-tools')}
+                    >
+                      Continue in Coping Tools
+                    </button>
+                  </div>
+                )}
 
 
                 <div className='home-options'>
@@ -1459,8 +1772,17 @@ function App() {
                     console.error('Unable to create conversation session:', error)
 
                     setSafetyChecking(false)
-                    setMessages(messages)
+                    // An expired sign-in has already opened the login screen.
+                    if (error.status === 401) return
+
                     setMessage(userMessage)
+                    // The server answered (e.g. rate limit): show its message here, like a failed send.
+                    if (error instanceof ApiError && error.status > 0) {
+                      setMessages([...messages, { role: 'notice', text: error.message }])
+                      return
+                    }
+                    // Server unreachable: fail closed, as for a message that could not be checked.
+                    setMessages(messages)
                     setReturnScreen('conversation')
                     setCurrentScreen('safety-error')
 
@@ -1709,6 +2031,10 @@ function App() {
 
   // COPING TOOLS SCREEN
   if (currentScreen === 'coping-tools') {
+    // Exercises started earlier (in this or an earlier sign-in) and not finished yet.
+    const unfinishedBreathing = coping.inProgress.find((activity) => activity.tool === 'breathing')
+    const unfinishedGrounding = coping.inProgress.find((activity) => activity.tool === 'grounding')
+
     return (
       <div className='app'>
         {supportBar}
@@ -1717,10 +2043,8 @@ function App() {
           <header className='coping-tools-header'>
             <button className='back-button'
               onClick={() => {
-                // stop the breathing timer before leaving this screen
-                setBreathingActive(false)
-                setBreathingPhase('Inhale')
-                setBreathingCount(4)
+                // pause the breathing timer before leaving this screen (the exercise stays saved)
+                pauseBreathing()
                 setCurrentScreen('home')
               }}>Back to Home</button>
             <h1>Coping Tools</h1>
@@ -1728,6 +2052,9 @@ function App() {
 
           <section className='coping-tools-card'>
             <p className='coping-tools-intro'>Choose a guided activity for a brief moment of relaxation.</p>
+
+            {copingError && <p className='login-error' role='alert'>{copingError}</p>}
+            {copingNotice && <p className='form-hint coping-notice' role='status'>{copingNotice}</p>}
 
             {/*MINDFUL BREATHING*/}
             <section className='coping-tool-section'>
@@ -1828,32 +2155,52 @@ function App() {
               </p>
 
 
+              {/* BREATHING PROGRESS: full cycles; at least one counts as a completed exercise */}
+              {breathingActive ? (
+                <p className='form-hint coping-progress' role='status'>
+                  {breathingCycles} {breathingCycles === 1 ? 'cycle' : 'cycles'} completed
+                  {breathingCycles < MIN_BREATHING_CYCLES && ' · finish one full cycle for it to count'}
+                </p>
+              ) : unfinishedBreathing && (
+                <p className='form-hint coping-progress'>
+                  Paused: {unfinishedBreathing.progress} {unfinishedBreathing.progress === 1 ? 'cycle' : 'cycles'} completed
+                  so far. Continue where you left off, or discard it.
+                </p>
+              )}
+
               {/* BREATHING CONTROLS */}
               <div className='breathing-controls'>
                 {!breathingActive ? (
-                  <button
-                    className='primary-button'
-                    type='button'
-                    onClick={() => {
-                      setBreathingPhase('Inhale')
-                      setBreathingCount(4)
-                      setBreathingActive(true)
-                    }}
-                  >
-                    Start Breathing
-                  </button>
+                  <>
+                    <button
+                      className='primary-button'
+                      type='button'
+                      disabled={copingBusy !== null}
+                      onClick={startBreathing}
+                    >
+                      {copingBusy === 'breathing'
+                        ? 'Starting...'
+                        : unfinishedBreathing ? 'Continue Breathing' : 'Start Breathing'}
+                    </button>
+
+                    {unfinishedBreathing && (
+                      <button
+                        className='secondary-button'
+                        type='button'
+                        disabled={copingBusy !== null}
+                        onClick={() => discardActivity(unfinishedBreathing)}
+                      >
+                        Discard
+                      </button>
+                    )}
+                  </>
 
                 ) : (
 
                   <button
                     className='secondary-button'
                     type='button'
-                    onClick={() => {
-                      recordCopingUsage('breathing')
-                      setBreathingActive(false)
-                      setBreathingPhase('Inhale')
-                      setBreathingCount(4)
-                    }}
+                    onClick={stopBreathing}
                   >
                     Stop
                   </button>
@@ -1895,8 +2242,11 @@ function App() {
                 </button>
               </form>
 
+              {draftNotice && <p className='form-hint journal-draft-status' role='status'>{draftNotice}</p>}
+
               <p className='form-hint journal-privacy'>
                 Your journal is private: only you can see it, and no AI reads it.
+                What you type is kept as a draft until you save it.
                 {journal.retentionDays > 0 && ` Entries are deleted after ${journal.retentionDays} days.`}
               </p>
 
@@ -2002,29 +2352,44 @@ function App() {
                 </div>
               </div>
 
+              {unfinishedGrounding && (
+                <p className='form-hint coping-progress'>
+                  In progress: complete it when you have gone through each step.
+                </p>
+              )}
+
               <div className='breathing-controls'>
-                {!groundingStarted ? (
+                {!(groundingStarted || unfinishedGrounding) ? (
                   <button
                     className='primary-button'
                     type='button'
-                    onClick={() => {
-                      setGroundingStarted(true)
-                    }}
+                    disabled={copingBusy !== null}
+                    onClick={startGrounding}
                   >
-                    Start Grounding
+                    {copingBusy === 'grounding' ? 'Starting...' : 'Start Grounding'}
                   </button>
                 ) : (
-                  <button
-                    className='primary-button'
-                    type='button'
-                    onClick={() => {
-                      recordCopingUsage('grounding')
-                      setGroundingStarted(false)
+                  <>
+                    <button
+                      className='primary-button'
+                      type='button'
+                      disabled={copingBusy !== null}
+                      onClick={completeGrounding}
+                    >
+                      {copingBusy === 'grounding' ? 'Saving...' : 'Complete Grounding'}
+                    </button>
 
-                    }}
-                  >
-                    Complete Grounding
-                  </button>
+                    {unfinishedGrounding && (
+                      <button
+                        className='secondary-button'
+                        type='button'
+                        disabled={copingBusy !== null}
+                        onClick={() => discardActivity(unfinishedGrounding)}
+                      >
+                        Discard
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             </section>
@@ -2341,18 +2706,18 @@ function App() {
         : 'No visits yet',
       weekdays,
       tools: [
+        // Completed exercises and saved journal entries, from the server (GET /api/coping).
         {
           name: 'Mindful Breathing',
-          completed: copingUsage.breathing
+          completed: coping.completed.breathing
         },
         {
           name: 'Journaling',
-          // Saved entries (from the server), not just this tab.
-          completed: journal.total
+          completed: coping.completed.journaling
         },
         {
           name: 'Grounding',
-          completed: copingUsage.grounding
+          completed: coping.completed.grounding
         }
       ]
     }
@@ -2651,6 +3016,7 @@ function App() {
 
     return (
       <div className='app'>
+        {supportBar}
 
         <main className='analytics-page'>
 
@@ -2747,7 +3113,7 @@ function App() {
                     </strong>
 
                     <span className='analytics-stat-description'>
-                      Average over 7 days
+                      Sessions per user in the last 7 days
                     </span>
 
                   </article>
@@ -3127,18 +3493,17 @@ function App() {
                 <h2>Coping Tool Activity</h2>
 
                 <p className='analytics-intro'>
-                  Completed guided exercises across all users.
-                  Sample data: coping-tool usage is not stored by the backend yet.
+                  Completed guided exercises across all users in the last 7 days.
                 </p>
 
 
                 <div className='tool-usage-list'>
 
-                  {SAMPLE_COPING_TOOLS.map((tool) => (
+                  {adminAnalytics.copingTools.map((tool) => (
 
                     <div
                       className='tool-usage-item'
-                      key={tool.name}
+                      key={tool.tool}
                     >
 
                       <span>
@@ -3327,13 +3692,11 @@ function App() {
 
               {/* Messages loaded with GET /api/sessions/{session_id} */}
 
+              {/* The conversation's opening line, as on the Conversation screen (reflections open in
+                  Reflection Chat). Sessions saved without one show the usual greeting. */}
               <div className='message assistant-message'>
-                <span className='message-label'>Session Prompt</span>
-                <p>
-                  {selectedSession
-                    ? selectedSession.prompt
-                    : "Welcome back. Let's continue reflecting on this conversation."}
-                </p>
+                <span className='message-label'>AI Companion</span>
+                <p>{selectedSession?.prompt || CONVERSATION_STARTER}</p>
               </div>
 
 
@@ -3492,7 +3855,8 @@ function App() {
                     : returnScreen === 'login' ? 'Back to Sign In' : 'Go Back'}
                 </button>
               )}
-              {currentUser && (
+              {/* Only when a conversation or reflection is open (not from Coping Tools, History, ...). */}
+              {currentUser && CHAT_SCREENS.includes(returnScreen) && (
                 <button className='secondary-button'
                   type='button'
                   onClick={endSession}>End Session
@@ -3550,7 +3914,9 @@ function App() {
               <button
                 className='primary-button'
                 type='button'
-                onClick={() => setCurrentScreen(CHAT_SCREENS.includes(returnScreen) ? returnScreen : 'conversation')}
+                onClick={() => setCurrentScreen(
+                  CHAT_SCREENS.includes(returnScreen) || returnScreen === 'reflection' ? returnScreen : 'conversation'
+                )}
               >
                 Try Again
               </button>
