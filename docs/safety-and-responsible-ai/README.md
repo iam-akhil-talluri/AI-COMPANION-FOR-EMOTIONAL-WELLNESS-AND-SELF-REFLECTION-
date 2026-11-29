@@ -10,7 +10,6 @@ AI-SAFETY-AND-RESPONSIBLE-AI-POLICY.md – Defines the application's non-clinica
 
 SAFETY-FLOW-AND-FAILURE-HANDLING.md – Describes input safety checks, risk handling, escalation, output validation, and failure-handling behavior.
 
-RESPONSIBLE-AI-PROMPT-CHECKLIST.md – Provides review criteria for the AI system prompt, response boundaries, and responsible AI behavior.
 
 Safety Principles
 
