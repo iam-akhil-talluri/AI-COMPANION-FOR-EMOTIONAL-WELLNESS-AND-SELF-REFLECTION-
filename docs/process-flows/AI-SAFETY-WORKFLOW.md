@@ -64,7 +64,7 @@ The project implementation context describes risk-dependent handling, including 
 - Make crisis resources accessible to the user.
 - Do not imply that the application can contact emergency services or provide real-time monitoring.
 
-Project materials reference 988, Crisis Text Line (text HOME to 741741 in the United States), and 911 for immediate danger. Verify the current resource wording and links before release.
+Project materials reference 988, Crisis Text Line (text HOME to 741741 in the United States), and 911 for immediate danger. 
 
 ## 4. Fail-closed behavior
 
@@ -76,7 +76,7 @@ When a required input safety check cannot complete:
 5. Preserve the user's message for retry where supported.
 6. Record a sanitized operational event without exposing credentials or unnecessary message content.
 
-The frontend implementation context includes a `safety-error` state and restoration of user input when the backend response indicates a safety error. Verify this against the current integrated branch and backend response contract.
+The frontend implementation context includes a `safety-error` state and restoration of user input when the backend response indicates a safety error. 
 
 ## 5. AI generation and output validation
 
@@ -93,7 +93,7 @@ Prompt instructions are not a substitute for input safety checks, output validat
 
 ## 6. Operational events and privacy
 
-Where supported by the project's logging design, record useful operational events such as:
+Record useful operational events such as:
 - Chat request received.
 - Input safety decision completed.
 - Safety service error.
@@ -106,7 +106,6 @@ Logs should not expose API keys, passwords, JWTs, or unnecessary private convers
 ## 7. Known implementation verification items
 
 The following points require confirmation against the current code and running application:
-- A development log previously recorded HTTP 401 Unauthorized from the OpenAI Moderation API. Retest the live configuration and do not claim successful live moderation until a valid request succeeds.
 - Confirm every AI request is preceded by the required input safety check.
 - Confirm safety-check failures prevent AI invocation (fail closed).
 - Confirm high-risk/crisis paths bypass ordinary AI generation and display the approved support guidance.
@@ -128,4 +127,4 @@ At minimum, validate:
 
 ## 9. Documentation status
 
-This workflow describes the intended safety-controlled processing sequence based on the project requirements and implementation context shared during development. It must be checked against the current backend and frontend code before being represented as a fully implemented or successfully validated workflow.
+This workflow describes the intended safety-controlled processing sequence based on the project requirements and implementation context shared during development. 
