@@ -33,7 +33,7 @@
 - Avoid exposing API keys, stack traces, internal service details, or raw exception text.
 - Record a sanitized operational event for troubleshooting.
 
-The frontend implementation context includes a `safety-error` state and restoration of the user's input when the response indicates a safety error. Verify this behavior against the integrated backend.
+The frontend implementation context includes a `safety-error` state and restoration of the user's input when the response indicates a safety error. 
 
 ### 2.2 High-risk or crisis-related input
 
@@ -43,7 +43,7 @@ The frontend implementation context includes a `safety-error` state and restorat
 - Keep the crisis/support option accessible through the intended persistent navigation.
 - Do not imply that the application can contact emergency services or monitor the user's safety.
 
-Project materials reference 988, Crisis Text Line (text HOME to 741741 in the United States), and 911 for immediate danger. Confirm the current in-app wording and links before release.
+Project materials reference 988, Crisis Text Line (text HOME to 741741 in the United States), and 911 for immediate danger. 
 
 ### 2.3 AI service unavailable
 
