@@ -81,7 +81,7 @@ The application manages screen navigation through the `currentScreen` state in `
 | `support-resources` | Displays support and crisis resources |
 | `safety-error` | Explains that the safety check could not be completed and provides a return/retry path |
 
-The application includes a support bar for access to support resources. The integrated test report records that it was added to the Admin Dashboard and retested on 28 November 2026.
+The application includes a support bar for access to support resources. 
 
 ## 5. Frontend service architecture and API integration
 
