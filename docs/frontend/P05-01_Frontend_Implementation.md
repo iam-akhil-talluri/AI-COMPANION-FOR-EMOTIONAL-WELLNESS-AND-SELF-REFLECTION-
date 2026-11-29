@@ -1,3 +1,5 @@
+# Frontend Implementation
+
 **Project:** AI Companion for Emotional Wellness & Self-Reflection  
 **Team:** P05-01  
 **Course:** IT 7993 Capstone – Fall 2026  
