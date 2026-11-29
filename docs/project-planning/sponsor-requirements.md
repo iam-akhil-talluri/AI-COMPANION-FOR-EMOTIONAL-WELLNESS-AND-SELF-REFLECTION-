@@ -6,7 +6,8 @@
 ## Project Scope and Requirements
 The project will deliver a responsible, non-clinical AI-powered emotional wellness application that supports users through conversational interactions, guided self-reflection, and healthy coping activities. The solution will incorporate appropriate AI safety controls, transparency, and responsible AI practices throughout the development lifecycle.
 Phase	Sponsor Requirements & Expected Deliverables
-## Milestone 1 – Research, Requirements & System Design	• Conduct research and analysis. 
+## Milestone 1 – Research, Requirements & System Design	
+• Conduct research and analysis. 
 
 • Define and document functional and non-functional requirements. 
 
@@ -21,7 +22,8 @@ Phase	Sponsor Requirements & Expected Deliverables
 • Design system architecture, database, and API specifications. 
 
 • Establish GitHub repository and project structure.
-## Milestone 2 – Application Development & AI Integration	• Implement frontend user interface and backend services. 
+## Milestone 2 – Application Development & AI Integration	
+• Implement frontend user interface and backend services. 
 
 • Integrate database and application functionality. 
 
@@ -34,7 +36,8 @@ Phase	Sponsor Requirements & Expected Deliverables
 • Incorporate transparency, ethical messaging, and non-clinical disclaimers. 
 
 • Deliver an initial end-to-end application demonstration.
-## Milestone 3 – Testing, Refinement & Final Delivery	• Perform system, integration, and end-to-end testing. 
+## Milestone 3 – Testing, Refinement & Final Delivery	
+• Perform system, integration, and end-to-end testing. 
 
 • Validate safety screening and escalation behavior. 
 
