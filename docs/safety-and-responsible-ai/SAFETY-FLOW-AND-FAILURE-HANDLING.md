@@ -96,7 +96,6 @@ Operational logs may record event types, timestamps, request/session identifiers
 
 - Verify that every message passes through input safety checks before an AI request.
 - Verify that a safety-check exception, timeout, or provider error prevents ordinary AI generation.
-- Retest the live OpenAI Moderation integration. A development log previously recorded HTTP 401 Unauthorized.
 - Verify the configured risk categories and exact high-risk/crisis behavior in backend code.
 - Verify output checks run for every AI-generated response.
 - Verify frontend safety-error and AI-service-error states against actual backend responses.
