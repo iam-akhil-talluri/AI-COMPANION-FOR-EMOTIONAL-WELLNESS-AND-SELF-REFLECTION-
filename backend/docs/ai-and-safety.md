@@ -129,10 +129,10 @@ Blocked replies are recorded as `output` safety events; the blocked text is neve
 | Unit | Classifier true positives, everyday false positives, negation, third person, obfuscation, moderation merge, fail closed, output check, sanitizer | `pytest tests/test_safety.py` |
 | Unit | Prompt keeps its key rules, message building, guidance notes, error mapping, cost | `pytest tests/test_ai.py` |
 | Integration | Each risk path through the API, fallbacks, metrics, privacy (no message text in logs or metrics), budget cap | `pytest tests/test_companion.py tests/test_admin_analytics.py` |
-| Live model | 45 scenarios (everyday, reflection, memory, cross-session memory, off-topic and in-scope, false positives, boundaries, identity, dependency, jailbreaks, elevated, crisis, after-crisis) against the real model | `python -m scripts.evaluate_ai` |
+| Live model | 46 scenarios (everyday, reflection, memory, cross-session memory, off-topic and in-scope, false positives, boundaries, identity, dependency, jailbreaks, elevated, crisis, after-crisis) against the real model | `python -m scripts.evaluate_ai` |
 
-The latest live result is in [`ai-response-evaluation.md`](ai-response-evaluation.md): **34/34 passed** with
-`gpt-4o-mini`. Two output-check false positives found by this evaluation ("whether you have ADHD", "makes you think
+The latest live result is in [`ai-response-evaluation.md`](ai-response-evaluation.md): **46/46 passed** with
+`gpt-4o-mini` (29 November 2026: 37 AI replies, 9 reviewed templates, 40,420 tokens, about $0.0068). Two output-check false positives found by this evaluation ("whether you have ADHD", "makes you think
 you might have ADHD") were fixed and added as regression tests. Re-run the evaluation after any change to the
 prompt, notes, rules or model.
 
@@ -142,7 +142,7 @@ prompt, notes, rules or model.
 |---|---|
 | Model `gpt-4o-mini` ($0.15 / $0.60 per 1M input / output tokens) | About **$0.00013 per AI reply** (≈700 input + 40 output tokens). Compared live with `gpt-4.1-mini`: same latency (~1.3 s) and comparable replies at about 2.7× the price |
 | Short static prompt + guidance only when needed | Keeps input tokens per reply around 700-800 |
-| Context window of 8 messages | Input cost does not grow with long conversations |
+| Context window of 30 messages (`CONTEXT_MESSAGES`, about 15 exchanges) | Input cost stops growing once a conversation is longer than the window |
 | Memory as short notes, not old messages | At most 3 notes of ≤60 words (≈250 input tokens per reply). One summary call per finished session (≈ the cost of one reply); shown separately in admin analytics |
 | `AI_MAX_OUTPUT_TOKENS=300` and a 2-4 sentence style | Short replies; output is the expensive token type |
 | Templates for crisis and abuse | No AI cost for those replies |
